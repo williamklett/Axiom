@@ -146,11 +146,11 @@ function buildArm(T){
  flesh.frustumCulled=false;arm.add(flesh)
 
  // One sucker: a raised pale rim round a dark cup, opening along +y.
- const cup=new T.LatheGeometry([[.92,-.55],[1.04,.08],[.9,.3],[.68,.25],[.42,.06],[.24,.03],[.17,-.12],[0,-.14]].map(p=>new T.Vector2(...p)),16)
+ const cup=new T.LatheGeometry([[.92,-.55],[1.04,.08],[.9,.3],[.7,.24],[.5,.12],[.36,.08],[.22,.06],[0,.04]].map(p=>new T.Vector2(...p)),16)
  const cp=cup.attributes.position,cc=new Float32Array(cp.count*3)
  const rim=new T.Color(0xe2d3bd),hole=new T.Color(0x2a1715)
  for(let i=0;i<cp.count;i++){
-  c.copy(hole).lerp(rim,smooth(.16,.5,hypot(cp.getX(i),cp.getZ(i))))
+  c.copy(hole).lerp(rim,smooth(.3,.62,hypot(cp.getX(i),cp.getZ(i))))
   cc[i*3]=c.r;cc[i*3+1]=c.g;cc[i*3+2]=c.b
  }
  cup.setAttribute('color',new T.BufferAttribute(cc,3))
@@ -199,10 +199,10 @@ function buildArm(T){
    // Two staggered rows, crowding and shrinking toward the tip.
    const side=n%2?1:-1,s=.16+.82*(1-(1-(n+.5)/N)**1.35),f=s*R,j=min(R-1,Math.floor(f)),g=f-j
    frameAt(j)
-   const r=radius(s),a=side*.5,ca=cos(a),sa=sin(a),k=r*.37,o=j*3
+   const r=radius(s),a=side*.5,ca=cos(a),sa=sin(a),k=r*.3,o=j*3
    const nx=ux*ca+sx*sa,ny=uy*ca+sy*sa,nz=uz*ca+sz*sa
    const bx=ny*tz-nz*ty,by=nz*tx-nx*tz,bz=nx*ty-ny*tx
-   e[0]=bx*k;e[1]=by*k;e[2]=bz*k;e[4]=nx*k;e[5]=ny*k;e[6]=nz*k;e[8]=-tx*k;e[9]=-ty*k;e[10]=-tz*k
+   e[0]=bx*k;e[1]=by*k;e[2]=bz*k;e[4]=nx*k;e[5]=ny*k;e[6]=nz*k;e[8]=tx*k;e[9]=ty*k;e[10]=tz*k
    for(let q=0;q<3;q++){
     const d=q===0?nx:q===1?ny:nz
     e[12+q]=centre[o+q]+(centre[o+3+q]-centre[o+q])*g+d*r*.97
@@ -546,7 +546,7 @@ export function create(ctx){
      if(unseen||l>0)b.yaw=atan2(-(player.x-p.x),-(player.z-p.z))
      b.o.rotation.set(0,b.yaw,0);b.roll=0
      // Wings folded along the back.
-     b.l.rotation.set(0,1.15,-.12);b.r.rotation.set(0,-1.15,.12);b.l.scale.x=b.r.scale.x=.42
+     b.l.rotation.set(0,1.38,-.1);b.r.rotation.set(0,-1.38,.1);b.l.scale.set(.5,1,.4);b.r.scale.set(.5,1,.4)
      continue
     }
     const v=clamp(l*1.7,.5,B.max),k=min(1,v*dt/l)
@@ -574,7 +574,7 @@ export function create(ctx){
    b.o.rotation.set(clamp(b.vy*.03,-.4,.4),b.yaw,b.roll)
    b.beat+=dt*(5+9*work)
    const lift=.12+(.1+.65*work)*sin(b.beat)
-   b.l.rotation.set(0,0,-lift);b.r.rotation.set(0,0,lift);b.l.scale.x=b.r.scale.x=1
+   b.l.rotation.set(0,0,-lift);b.r.rotation.set(0,0,lift);b.l.scale.set(1,1,1);b.r.scale.set(1,1,1)
    if(work>.3){const near=1/(1+hypot(p.x-player.x,p.y-player.y,p.z-player.z)*.16);beats+=near*work*max(0,sin(b.beat))}
   }
   flock.flap=min(1,beats*.5)

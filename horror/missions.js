@@ -26,7 +26,10 @@ const TUNE={
  hud:.25,volume:.2,
  cell:.25,minGround:.4,                // search grid for places a player can really stand
  // Used when places.js has no such place. Same spots as places.js.
- sites:{shack:[37,40],mast:[36,-46],trawler:[-33,-40],well:[-4,-57]}
+ sites:{shack:[37,40],mast:[36,-46],trawler:[-33,-40],well:[-4,-57]},
+ // Inside those places, metres from the centre: the free end of the shack table, the
+ // dry end of the hold. Move these if places.js turns or refits either one.
+ inside:{shack:[-.39,-2.33],trawler:[2.83,-1.9]},table:[-.02,-2.2,.775]
 }
 const FOUND=[
  'Rang it three times. Walked the glass home. Same as you.',
@@ -76,20 +79,20 @@ function findSites(ctx){
  const list=places.PLACES??[],site={}
  for(const [name,[fx,fz]] of Object.entries(TUNE.sites)){
   const p=list.find(o=>new RegExp('\\b'+name+'\\b','i').test(o.name)&&isFinite(o.x+o.z))
-  const cx=p?p.x:fx,cz=p?p.z:fz
+  const [ox,oz]=p&&TUNE.inside[name]||[0,0],cx=p?p.x+ox:fx,cz=p?p.z+oz:fz
   let best=Infinity,x=cx,z=cz
   for(let k=0;k<tail;k++){
    const a=x0+queue[k]%w*c,b=z0+floor(queue[k]/w)*c,d=hypot(a-cx,b-cz)
    if(d<best&&ctx.ground(a,b)>=TUNE.minGround){best=d;x=a;z=b}
   }
-  site[name]={x,z,y:ctx.ground(x,z),cx,cz}
+  site[name]={x,z,y:ctx.ground(x,z),cx,cz,place:p}
  }
  return site
 }
 
-// ---------------------------------------------------------------- objects (21 meshes)
+// ---------------------------------------------------------------- objects (14 meshes, 21 without places.js)
 
-function buildProps({T,scene},site){
+function buildProps({T,scene,ground},site){
  const mat=(color,o)=>new T.MeshStandardMaterial({color,roughness:.7,...o})
  const wood=mat(0x6b5a48,{roughness:.95}),iron=mat(0x4a4540,{metalness:.5,roughness:.6}),rope=mat(0x8d8066,{roughness:1})
  const brass=mat(0xb98a3e,{metalness:.75,roughness:.32,emissive:0x2a1a06})
@@ -101,11 +104,13 @@ function buildProps({T,scene},site){
  }
  const cyl=(r,h,n=12,b=r)=>new T.CylinderGeometry(r,b,h,n),box=(...a)=>new T.BoxGeometry(...a)
 
- // Bell, on a low stand of its own so it never hangs in the air.
- const stand=group(site.shack),bell=group(null,stand)
- part(stand,box(.5,.05,.38),wood,0,.6)
- part(stand,box(.4,.6,.06),wood,0,.29)
- bell.position.y=.625
+ // Bell, on the shack's table, or on a stand of its own if there is no shack.
+ const k=site.shack,hut=k.place,[tx,tz,high]=TUNE.table
+ const bell=group(hut?{x:k.cx,z:k.cz,y:ground(hut.x+tx,hut.z+tz)+high}:{x:k.x,z:k.z,y:k.y+.625})
+ if(!hut){
+  const stand=group(k)
+  part(stand,box(.5,.05,.38),wood,0,.6);part(stand,box(.4,.6,.06),wood,0,.29)
+ }
  part(bell,new T.LatheGeometry([[.001,.17],[.035,.168],[.06,.14],[.068,.08],[.085,.03],[.112,0],[.1,.004]].map(p=>new T.Vector2(...p)),28),brass)
  part(bell,new T.TorusGeometry(.108,.008,6,28),brass,0,.005,0,PI/2)
  part(bell,cyl(.017,.15,10,.022),wood,0,.24)
@@ -118,18 +123,14 @@ function buildProps({T,scene},site){
  for(const x of [-.225,.225])part(lens,cyl(.165,.03,3),brass,x,.16,0,0,0,PI/2)
  part(lens,new T.TorusGeometry(.17,.012,6,24),brass,0,.16,0,0,PI/2)
 
- // Winch on the side of the well where you stand, turned to face it.
- const w=site.well,winch=group(w),far=hypot(w.cx-w.x,w.cz-w.z)
- if(far>.1){
-  const k=min(far,.7)/far
-  winch.position.x+=(w.cx-w.x)*k;winch.position.z+=(w.cz-w.z)*k
-  winch.rotation.y=Math.atan2(w.cx-w.x,w.cz-w.z)
+ // The well in places.js has its own winch. Without it, one marks the spot.
+ const w=site.well,tape=group(w)
+ if(!w.place){
+  const winch=group(w)
+  for(const x of [-.42,.42])part(winch,box(.09,1.15,.09),wood,x,.5)
+  part(winch,cyl(.085,.8),rope,0,.95,0,0,0,PI/2)
+  part(winch,cyl(.018,.3,8),iron,.56,.83);part(winch,cyl(.012,.95,6),rope,0,.5,.085)
  }
- for(const x of [-.42,.42])part(winch,box(.09,1.15,.09),wood,x,.5)
- part(winch,cyl(.085,.8),rope,0,.95,0,0,0,PI/2)
- part(winch,cyl(.018,.3,8),iron,.56,.83)
- part(winch,cyl(.012,.95,6),rope,0,.5,.085)
- const tape=group(w)
  part(tape,box(.2,.035,.12),iron,-.1,.07,0,0,.4)
  part(tape,box(.13,.004,.06),mat(0xd8d2bd,{emissive:0x26231c}),-.1,.09,0,0,.4)
 

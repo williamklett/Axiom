@@ -28,10 +28,10 @@ const TUNE={
  bell:{gap:[20,50],level:.045,notes:[293.66,349.23,440,466.16,587.33],afterScare:40},
  pulse:{slow:1.05,fast:.36,level:.2},
  chord:{level:.036,notes:[146.83,220,293.66,369.99,440]},
- breath:{rest:4.4,hard:1.5,still:.022,walking:.007,effort:.05},
+ breath:{rest:4.4,hard:1.5,still:.05,walking:.012,effort:.11},
  step:{
   perMetre:2.65,               // same phase rate as the camera bob in island.js
-  level:.17,run:1.45,
+  level:.3,run:1.45,
   // by s.loc: thump Hz, detail Hz, detail level, detail length
   ground:[
    {thump:210,grit:1500,mix:.32,length:.11},   // strand: wet sand
@@ -40,15 +40,15 @@ const TUNE={
   ]
  },
  creep:{
-  first:[70,110],gap:[60,150],after:[120,200], // `after` = gap once caught early
-  distance:3.6,lag:.17,extra:.46,level:.95,
+  first:[70,110],gap:[60,150],after:[120,200],rest:40, // rest: none this soon after a scare; `after` = gap once caught early
+  distance:3.6,lag:.17,extra:.46,level:1.2,hush:.35, // hush: how much of the bed stays while it walks
   facing:.64,                  // cosine: within 50 degrees counts as looking at it
   early:4,patience:12,leaves:25, // seconds: looked early, walked on, stood still
   close:2.6,threat:.4
  },
  sting:{gap:25,jump:.35,within:1},
  shock:{from:120,window:[0,180],alone:40,below:.3,silence:1.5,after:10,again:.4},
- lonely:{after:90,far:38,thin:.22,over:15,radio:.05,flat:14,flattest:95}
+ lonely:{after:90,far:38,thin:.22,over:15,radio:.1,flat:14,flattest:95}
 }
 const {min,max,random,sin,cos,PI,hypot,floor}=Math
 const clamp=(v,a=0,b=1)=>min(b,max(a,v))
@@ -135,7 +135,7 @@ function buildSound(){
    }
   }
  }
- const bed=pool(bus.bed,10,3),steps=pool(bus.steps,0,6),cue=pool(bus.cue,5,6)
+ const bed=pool(bus.bed,10,3),steps=pool(bus.steps,3,6),cue=pool(bus.cue,6,6)
 
  let open=false,openAt=-1
  const levels={bed:1,steps:1,cue:1}
@@ -275,6 +275,7 @@ export function create(ctx){
  function footfall(out,loc,level,{side=0,front=1,at=0}={}){
   const g=TUNE.step.ground[loc]||TUNE.step.ground[0],open=lerp(.42,1,front),vary=.9+.2*random()
   out.noise({type:'lowpass',cut:g.thump*vary*lerp(.8,1,front)*1.6,cutTo:g.thump*.6,q:1.2,attack:.006,decay:.13,level,side,at})
+  out.tone({hz:g.thump*.5*vary,to:g.thump*.27,cut:500,attack:.006,decay:.11,level:level*.9,side,at})
   out.noise({cut:g.grit*vary*open,cutTo:g.grit*(loc===2?1.5:.6)*open,q:.8,attack:.012,decay:g.length,
    level:level*g.mix*lerp(.35,1,front),side,at:at+.02+(loc===2?.05:0)})
  }
@@ -332,7 +333,7 @@ export function create(ctx){
     sound.cue.noise({cut:900,cutTo:1500,q:1.3,attack:.3,decay:.35,level:.3,side})
     sound.cue.noise({type:'lowpass',cut:480,cutTo:300,attack:.25,decay:.4,level:.16,side})
    }
-   if(q>=1){sting('close');endCreep(C.gap,3)}
+   if(q>=1){endCreep(C.gap,3);sting('close')}                   // endCreep cuts the pool, so it goes first
    return
   }
   if(moving){
@@ -343,7 +344,7 @@ export function create(ctx){
   }else{
    if(wasMoving)k.extraIn=C.extra                              // one more than you took
    k.stood+=s.dt
-   if(k.extraIn>0&&(k.extraIn-=s.dt)<=0){extras++;theirStep(s,o,0,1.15)}
+   if(k.extraIn>0&&(k.extraIn-=s.dt)<=0){extras++;theirStep(s,o,0,1.4)}
    if(k.stood>C.leaves)endCreep(C.gap,0)
   }
  }
@@ -370,7 +371,7 @@ export function create(ctx){
  function enter(next){
   if(next===mood)return
   mood=next;moodAt=clock
-  if(next==='STALKED'){owed=true;pulseIn=0;lastScare=clock}
+  if(next==='STALKED'){owed=true;pulseIn=0}
   if(next==='RELIEF'){
    owed=false
    const R=TUNE.relief,rise=R.chord*.4
@@ -401,10 +402,10 @@ export function create(ctx){
   const M=TUNE.moods[mood],since=clock-moodAt,t=clock+gust
   const dropped=mood==='RELIEF'&&since<TUNE.relief.chord*.6    // the chord stands alone first
   const tau=mood==='STALKED'?.8:dropped?.25:2.2
-  const lull=lerp(1,TUNE.lonely.thin,thin)*(speed<.4?.8:1)
+  const lull=lerp(1,TUNE.lonely.thin,thin)*(speed<.4?.8:1)*(creep?TUNE.creep.hush:1)
   sound.mix('wind',dropped?0:TUNE.wind*M.wind*lull*(1+.45*sin(t*.31)+.3*sin(t*.83)),tau)
-  sound.mix('surf',dropped?0:TUNE.surf*M.surf*lerp(1,.4,thin)*(s.loc===0?1:.65),tau)
-  sound.mix('pair',TUNE.pair*M.pair*clamp(.35+felt*1.8),tau)
+  sound.mix('surf',dropped?0:TUNE.surf*M.surf*lerp(1,.4,thin)*(creep?TUNE.creep.hush:1)*(s.loc===0?1:.65),tau)
+  sound.mix('pair',TUNE.pair*M.pair*clamp(.35+felt*1.8)*(creep?TUNE.creep.hush:1),tau)
   sound.mix('glide',TUNE.glide*M.glide*clamp(felt*1.3),mood==='STALKED'?2.5:tau)
   // Uneven swells: two periods that never line up.
   sound.weather(330+110*sin(t*.23)+60*sin(t*.71),.5*sin(t*.11),.42+.33*sin(t*.67)+.2*sin(t*.41))
@@ -451,8 +452,9 @@ export function create(ctx){
 
    // Something real outranks the pretence.
    if(creep&&(safe||mood==='STALKED'))endCreep(TUNE.creep.gap,0)
+   if(mood==='STALKED')lastScare=clock
    if(creep)runCreep(s,moving,stepped)
-   else if(!safe&&!shock&&(mood==='ALONE'||mood==='UNEASE')){
+   else if(!safe&&!shock&&!owed&&clock-lastScare>TUNE.creep.rest&&(mood==='ALONE'||mood==='UNEASE')){
     creepIn=max(0,creepIn-dt)
     if(!creepIn&&moving&&threat<.3&&stepped)startCreep(s)
    }
