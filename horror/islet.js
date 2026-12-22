@@ -11,10 +11,8 @@
 //
 // Nothing here kills. This module moves the player in one place, current(): along the path, never off it.
 // Written to ctx.shared: tide {level 0..1, open, left}  (left: seconds until the path closes, or opens)
-// Read if present, else worked out from the scene: ctx.shared.hunters, .pits, .anomalies, each a list of {x,z}
+// Read if present: ctx.shared.hunters (links.js), .pits, .anomalies, each a list of {x,z}. Without .pits, the pits are read from the scene
 import {salt} from './salt.js'
-import {hunter} from './wardrobe.mjs'
-import {PLACES} from './places.js'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 const {sin,cos,atan2,hypot,abs,min,max,floor,round,exp,PI,random}=Math,TAU=2*PI
 
@@ -22,7 +20,7 @@ const {sin,cos,atan2,hypot,abs,min,max,floor,round,exp,PI,random}=Math,TAU=2*PI
 const TUNE={
  tide:{cycle:360,low:185,warn:25,rise:10,fall:12,start:[0,30], // a take begins inside a low water, start s into it
   shut:.3,push:1.5,lift:.72,sunk:-.35},                          // level that closes the path; m/s of the current; sheet height, high and low
- look:{near:1.2,hold:2,spend:4,w:640,h:360,hz:10,late:5,fov:21,pan:.32,wide:1.2,fog:.0055,walk:.6}, // spend: low water used per second; pan rad/s
+ look:{near:1.2,hold:2,spend:4,w:480,h:270,hz:4,late:2,fov:21,pan:.32,wide:1.2,walk:.6}, // spend: low water used per second; pan rad/s
  line:{side:1.16,behind:3.4,close:1.5,amp:.17,notice:.55},
  rings:{every:.62,side:2.1,life:2.4,cross:[7,13],pause:1.6}
 }
@@ -74,7 +72,7 @@ function build(ctx){
     k.add(new T.CylinderGeometry(end,r,l,sides).applyQuaternion(turn.setFromUnitVectors(UP,d.divideScalar(l))).translate((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2),color,type)
    },
    wire(points,r,color,type=IRON,n=14){k.add(new T.TubeGeometry(new T.CatmullRomCurve3(points),n,r,5),color,type)},
-   mesh(){const m=new T.Mesh(mergeGeometries(parts),worn);m.castShadow=m.receiveShadow=true;scene.add(m);return m}
+   mesh(){const m=new T.Mesh(mergeGeometries(parts),worn);m.receiveShadow=true;scene.add(m);return m}
   }
   return k
  }
@@ -125,7 +123,7 @@ function build(ctx){
    transformed.y-=span.y*(near*touch.y+.012*sin(touch.z*1.3+span.x));
    transformed.z+=span.y*(near*touch.y*(.55+.4*sin(touch.z*7.+span.x*2.))+.02*sin(touch.z*1.1+span.x*.8));`)
  }
- const line=new T.Mesh(rope,hemp);line.castShadow=true;scene.add(line)
+ const line=new T.Mesh(rope,hemp);scene.add(line)
 
  // --- The islet: mast, viewer, the crate with the tea on it.
  const S=kit(),M=ISLET.mast,B=ISLET.viewer,C=ISLET.tea,my=ground(M.x,M.z),by=ground(B.x,B.z),cy=ground(C.x,C.z),head=my+M.high
@@ -141,7 +139,7 @@ function build(ctx){
  S.box(B.x,by+.42,B.z,.12,1.5,.12,0x7d6f5d);S.box(B.x+.02,by+1.33,B.z,.4,.34,.46,0x5c6660,IRON,0,.12);S.box(B.x-.04,by+1.525,B.z,.62,.03,.54,0x774630,IRON,0,.12)
  for(const s of [-1,1])S.box(B.x-.27,by+1.36,B.z+.235*s,.2,.3,.018,0x23282a,IRON,0,.12)
  S.box(B.x-.27,by+1.19,B.z,.2,.018,.46,0x23282a,IRON,0,.12);S.rod(V(B.x+.05,by+1.3,B.z+.22),V(B.x+.05,by+1.3,B.z+.29),.035,0x23282a,IRON,.035,10)
- const plank=(x,y,z,w,h,d)=>S.box(x,y,z,w,h,d,0xb3a48a,WOOD,.3),sn=sin(.3),cn=cos(.3)
+ const plank=(x,y,z,w,h,d)=>S.box(x,y,z,w,h,d,0x4b4338,WOOD,.3),sn=sin(.3),cn=cos(.3)
  plank(C.x,cy+.4,C.z,.5,.025,.4)
  for(let i=0;i<3;i++)for(const s of [-.19,.19])plank(C.x+s*sn,cy+.1+i*.12,C.z+s*cn,.5,.09,.02)
  for(const s of [-.24,.24])plank(C.x+s*cn,cy+.2,C.z-s*sn,.02,.36,.38)
@@ -174,8 +172,8 @@ function build(ctx){
  for(let i=0;i<4;i++){const a=i*PI/2+.4;F.rod(V(.45*cos(a),.2,.45*sin(a)),V(.12*cos(a),1.75,.12*sin(a)),.025,0x514941,IRON)}
  F.add(new T.LatheGeometry([[.001,.42],[.09,.4],[.13,.25],[.17,.08],[.24,0],[.21,.01]].map(p=>new T.Vector2(...p)),20).translate(0,1.05,0),0xa37e56,IRON,true)
  F.add(new T.CylinderGeometry(.16,.16,.06,12).translate(0,1.77,0),0x514941,IRON,true)
- const buoy=F.mesh();buoy.castShadow=false
- return {touch,line,tea,steam,buoy,head}
+ const buoy=F.mesh()
+ return {touch,tea,steam,buoy,head,screen}
 }
 
 // Water over the bar. The island's own sea shader on a sheet that swells up along the path, so the two meet without a seam.
@@ -219,131 +217,145 @@ function buildRings({T,scene},time){
 
 // ---------------------------------------------------------------- the viewer
 
+// Slow-scan television: one small canvas, four stills a second. The 3D scene is never rendered twice. The ground is drawn once,
+// a few columns a frame while the player is out here, as a strip seen from the mast; stills are cut from it and written on.
 function buildEye(ctx,made){
- const {T,scene,cam,ground,player,torch,relays}=ctx,K=TUNE.look,MOST=28
- const eye=new T.PerspectiveCamera(K.fov,K.w/K.h,.6,360),v=new T.Vector3()
- // Someone. Only this camera ever sees them.
- const you=hunter(false,ctx.surfaces.lime);you.name='Observer';you.visible=false;scene.add(you)
- const slots=Array.from({length:K.late+1},()=>({rt:null,n:0,marks:new Float32Array(MOST*5)})) // kind, x, y, size, metres
- const canvas=document.createElement('canvas');canvas.width=K.w*1.5;canvas.height=K.h*1.5
- const pen=canvas.getContext('2d'),ink=new T.CanvasTexture(canvas);ink.colorSpace=T.NoColorSpace
- const u={pic:{value:null},ink:{value:ink},aspect:{value:1.7},t:{value:0},shut:{value:0},live:{value:0},tear:{value:0}}
+ const {T,scene,cam,ground,player,torch,relays,tower}=ctx,K=TUNE.look,MOST=28,w=K.w,h=K.h,E=made.head
+ const PX=h/(K.fov*PI/180),half=w/2/PX,EAST=-PI/2,LEFT=EAST+K.wide+half,TOP=.24,DOWN=.34 // pixels per radian; yaw of the strip's left edge
+ const make=(a,b)=>{const c=document.createElement('canvas');c.width=a;c.height=b;return c}
+ const strip=make(Math.ceil(2*(K.wide+half)*PX),Math.ceil((TOP+DOWN+K.fov*PI/180)*PX)),land=strip.getContext('2d'),SKY=(TOP+K.fov*PI/360)*PX
+ const canvas=make(w,h),pen=canvas.getContext('2d'),ink=new T.CanvasTexture(canvas);ink.generateMipmaps=false;ink.minFilter=T.LinearFilter
+ const M=ISLET.mast,ex=M.x+.62,ez=M.z
+ const across=(x,z)=>{let a=LEFT-atan2(-(x-ex),-(z-ez));return (a+(a<-PI?TAU:a>PI?-TAU:0))*PX},down=(x,y,z)=>SKY-Math.atan((y-E)/hypot(x-ex,z-ez))*PX
+ const grey=v=>{v=round(255*clamp(v));return 'rgb('+round(v*.8)+','+v+','+round(v*.9)+')'}
+ const haze=(v,d)=>.27+(v-.27)*exp(-d/85) // everything fades toward the sky just above the horizon
+ let col=0
+ function develop(columns){ // true once the strip is finished
+  if(col>=strip.width)return true
+  if(!col){const g=land.createLinearGradient(0,0,0,SKY);g.addColorStop(0,grey(.1));g.addColorStop(.6,grey(.17));g.addColorStop(1,grey(.29));land.fillStyle=g;land.fillRect(0,0,strip.width,strip.height)}
+  for(let n=0;n<columns&&col<strip.width;n++,col+=2){
+   const a=LEFT-(col+1)/PX,dx=-sin(a),dz=-cos(a);let last=strip.height,before=0
+   for(let r=7;r<150;r*=1.035){
+    const x=ex+dx*r,z=ez+dz*r,g=ground(x,z),wet=g<.03,y=SKY-Math.atan((max(g,0)-E)/r)*PX
+    // Lit from behind the tower: slopes that face away are dark. The sea is dark, and flecked.
+    const grain=abs(sin(x*127.1+z*311.7)*43758.5)%1
+    const v=wet?.075+(grain>.965?.16:0)+.03*sin(x*.5+z*.23):.2+clamp((before-g)*.45,-.09,.2)+.11*grain
+    if(y<last){land.fillStyle=grey(haze(v,r));land.fillRect(col,y,2,Math.ceil(last-y)+1);last=y}
+    before=g
+   }
+  }
+  if(col>=strip.width)furnish()
+  return col>=strip.width
+ }
+ function furnish(){
+  const trees=ctx.blockers.filter(b=>b[2]===.32).map(b=>[b[0],b[1],hypot(b[0]-ex,b[1]-ez)]).sort((a,b)=>b[2]-a[2])
+  land.lineCap='round'
+  for(const [x,z,d] of trees){
+   const g=ground(x,z),X=across(x,z),Y=down(x,g,z),H=PX/d*(2.7+1.4*abs(sin(x*3+z)));land.strokeStyle=grey(haze(.05,d));land.lineWidth=max(1,PX/d*.17)
+   land.beginPath();land.moveTo(X,Y);land.lineTo(X+H*.09*sin(z),Y-H*.6)
+   for(let i=-2;i<3;i++){land.moveTo(X+H*.06*sin(z),Y-H*(.42+.04*i));land.lineTo(X+i*H*.2+H*.08*sin(x+i),Y-H*(.82+.13*cos(i*1.9+x)))}
+   land.stroke()
+  }
+  // The tower. If the island ever mislays it, it is still here.
+  const d=hypot(tower.x-ex,tower.z-ez),s=PX/d,X=across(tower.x,tower.z),Y=down(tower.x,tower.h,tower.z)
+  land.fillStyle=grey(.47);land.beginPath();land.moveTo(X-3.3*s,Y);land.lineTo(X-2.1*s,Y-15*s);land.lineTo(X+2.1*s,Y-15*s);land.lineTo(X+3.3*s,Y);land.fill()
+  land.fillStyle=grey(.2);land.fillRect(X-2.9*s,Y-15.6*s,5.8*s,.7*s);land.beginPath();land.moveTo(X-2.1*s,Y-18*s);land.lineTo(X,Y-20.4*s);land.lineTo(X+2.1*s,Y-18*s);land.fill()
+  land.fillStyle=grey(.9);land.fillRect(X-1.5*s,Y-17.9*s,3*s,2*s)
+  for(const r of relays){const q=PX/hypot(r.x-ex,r.z-ez),X=across(r.x,r.z),Y=down(r.x,ground(r.x,r.z),r.z);land.fillStyle=grey(.05);land.fillRect(X-.42*q,Y-1.8*q,.84*q,1.8*q);land.fillRect(X-1,Y-3.2*q,2,3.2*q)}
+ }
+
+ const u={pic:{value:ink},aspect:{value:1.7},t:{value:0},shut:{value:0},live:{value:0},tear:{value:0}}
  const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,uniforms:u,
   vertexShader:'varying vec2 q;void main(){q=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader:`varying vec2 q;uniform sampler2D pic,ink;uniform float aspect,t,shut,live,tear;
+  fragmentShader:`varying vec2 q;uniform sampler2D pic;uniform float aspect,t,shut,live,tear;
    float h(vec2 s){vec3 a=fract(s.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
    void main(){
     vec2 p=(q-.5)*vec2(aspect,1.);
     if(live<.5){float r=length(p*vec2(.8,1.));gl_FragColor=vec4(0.,0.,0.,smoothstep(1.15-1.15*shut,1.35-1.1*shut,r));return;}
     float H=min(.9,.96*aspect/1.7778);vec2 s=p/H/vec2(1.7778,1.)+.5,e=abs(s-.5)*vec2(1.7778,1.);
-    vec2 k=max(e-vec2(.8289,.44),0.);float edge=1.-smoothstep(.045,.062,length(k));
-    float row=floor(s.y*180.),jump=h(vec2(row,floor(t*12.)))-.5;
-    s.x+=jump*(.0016+.16*tear*step(.6,h(vec2(floor(s.y*14.),floor(t*9.)))));
-    vec3 c=texture2D(pic,s).rgb;float g=dot(c,vec3(.3,.56,.14));
-    g=pow(max(g,0.),.8)*1.12;g+=.014+(h(floor(s*vec2(320.,180.))+floor(t*15.))-.5)*(.03+.3*tear);
-    c=max(g,0.)*vec3(.7,1.,.86);c*=.82+.18*sin(s.y*180.*6.2832);
-    c+=.018*smoothstep(.05,0.,abs(fract(s.y-t*.11)-.5));
-    vec4 m=texture2D(ink,s);c=mix(c,m.rgb*m.rgb,m.a);
-    c*=1.-1.2*dot(s-.5,s-.5);
-    gl_FragColor=vec4(c*edge,1.);
+    float edge=1.-smoothstep(.045,.062,length(max(e-vec2(.8289,.44),0.)));
+    float row=floor(s.y*180.);
+    s.x+=(h(vec2(row,floor(t*12.)))-.5)*(.0016+.16*tear*step(.6,h(vec2(floor(s.y*14.),floor(t*9.)))));
+    vec3 c=texture2D(pic,s).rgb;c*=.84+.16*sin(s.y*180.*6.2832);
+    c+=(h(floor(s*vec2(320.,180.))+floor(t*15.))-.5)*(.012+.3*tear)*vec3(.8,1.,.9);
+    c+=.02*smoothstep(.05,0.,abs(fract(s.y-t*.11)-.5));
+    gl_FragColor=vec4(max(c,0.)*edge*(1.-1.2*dot(s-.5,s-.5)),1.);
    }`}))
  quad.frustumCulled=false;quad.renderOrder=9999;quad.visible=false;cam.add(quad)
- // ctx has no renderer; the first thing drawn hands it over.
- let gl=null;const grab=made.line;grab.frustumCulled=false
- grab.onBeforeRender=r=>{gl=r;grab.onBeforeRender=()=>{};grab.frustumCulled=true}
+ ink.colorSpace=T.SRGBColorSpace;made.screen.material.map=ink;made.screen.material.color.setHex(0x9fb5aa);made.screen.material.needsUpdate=true
 
- // Who and what to frame. Other modules may publish lists; until they do, read the scene.
- let hunters=null
- function roots(){
-  const kids=scene.children,at=n=>kids.findIndex(o=>o.name===n),run=at('Runner')
-  const first=PLACES.reduce((m,p)=>max(m,at(p.name)),-1)
-  // entities.js adds the Waver, nine Bathers and the Usher, unnamed, between the last place and the Runner.
-  const mine=run>first?kids.slice(first+1,run).filter(o=>o.isGroup&&!o.name||o.isMesh&&!o.isInstancedMesh&&o.children.length===1&&o.geometry.attributes.position.count>800):[]
-  return [...mine,...kids.filter(o=>o.name==='Runner'||o.name==='Reflection'||o.name==='Sounder')]
- }
- const holes=[];let holesAt=0
+ const holes=[]
  function findHoles(){ // living.js writes each pit's centre and radius into its mesh
   holes.length=0
   for(const o of scene.children){
    const a=o.visible&&o.geometry?.attributes.aPit;if(!a)continue
-   for(let i=0;i<a.count;i++){const x=a.getX(i),z=a.getY(i);if(!holes.some(h=>abs(h.x-x)+abs(h.z-z)<.1))holes.push({x,z,r:a.getZ(i)})}
+   for(let i=0;i<a.count;i++){const x=a.getX(i),z=a.getY(i);if(!holes.some(q=>abs(q.x-x)+abs(q.z-z)<.1))holes.push({x,z,r:a.getZ(i)})}
   }
  }
- const span=K.h/2/Math.tan(K.fov*PI/360) // pixels per radian, near enough
- function mark(slot,kind,x,y,z,size){
-  if(slot.n>=MOST)return
-  v.set(x,y,z).applyMatrix4(eye.matrixWorldInverse);if(v.z>-2)return
-  const deep=-v.z;v.applyMatrix4(eye.projectionMatrix);if(abs(v.x)>1.05||abs(v.y)>1.05)return
-  const i=slot.n++*5,m=slot.marks
-  m[i]=kind;m[i+1]=v.x*.5+.5;m[i+2]=.5-v.y*.5;m[i+3]=size*span/deep/K.h;m[i+4]=hypot(x-player.x,z-player.z)
+ // Stills wait in a short queue, so the picture is always half a second old. Marks: kind, x, y, pixels per metre, metres away.
+ const queue=Array.from({length:K.late+1},()=>({n:0,yaw:0,pitch:0,lamp:false,marks:new Float32Array(MOST*5)}))
+ function mark(q,kind,x,y,z){
+  if(q.n>=MOST)return
+  const X=across(x,z)-(LEFT-q.yaw)*PX+w/2,Y=down(x,y,z)-SKY+q.pitch*PX+h/2,m=q.marks,i=q.n*5
+  if(X<-30||X>w+30||Y<-30||Y>h+30)return
+  m[i]=kind;m[i+1]=X;m[i+2]=Y;m[i+3]=PX/hypot(x-ex,z-ez);m[i+4]=hypot(x-player.x,z-player.z);q.n++
  }
- function survey(slot,where){
-  slot.n=0;const sh=ctx.shared
-  mark(slot,5,where.x,where.y+1.05,where.z,1.35)
-  if(sh.hunters)for(const h of sh.hunters)mark(slot,0,h.x,ground(h.x,h.z)+1.1,h.z,1.35)
-  else for(const o of hunters??=roots())if(o.visible)mark(slot,0,o.position.x,o.position.y+1.1,o.position.z,1.35)
-  for(const r of relays)mark(slot,r.on?2:1,r.x,ground(r.x,r.z)+2.9,r.z,.8)
-  if((holesAt-=1)<=0){holesAt=20;findHoles()}
-  for(const p of sh.pits??holes)mark(slot,3,p.x,ground(p.x,p.z)+.1,p.z,p.r??1.2)
-  if(sh.anomalies)for(const a of sh.anomalies)mark(slot,4,a.x,ground(a.x,a.z)+1,a.z,1.2)
+ function survey(q,visit){
+  q.n=0;q.yaw=yaw;q.pitch=pitch;q.lamp=torch.visible
+  const sh=ctx.shared
+  // Someone stands where the take began. The next time, at the end of the stones. Then on them.
+  const t=visit===2?2.4:max(9,14-visit),x=visit<2?0:xc(t),z=visit<2?32:zc(t)
+  mark(q,5,x,ground(x,z),z)
+  if(sh.hunters)for(const o of sh.hunters)mark(q,0,o.x,max(0,ground(o.x,o.z)),o.z)
+  for(const r of relays)mark(q,r.on?2:1,r.x,ground(r.x,r.z)+2.9,r.z)
+  for(const p of sh.pits??holes)mark(q,3,p.x,ground(p.x,p.z),p.z)
+  if(sh.anomalies)for(const a of sh.anomalies)mark(q,4,a.x,ground(a.x,a.z)+.6,a.z)
  }
  const clock=t=>{t=max(0,Math.ceil(t));return floor(t/60)+':'+String(t%60).padStart(2,'0')}
- function letter(slot,s,tide){
-  const w=canvas.width,h=canvas.height,blink=s.elapsed*1.6%1<.6
-  pen.clearRect(0,0,w,h);pen.font='17px monospace';pen.lineWidth=1.6;pen.textAlign='left'
-  for(let j=0;j<slot.n;j++){
-   const i=j*5,m=slot.marks,k=m[i],x=m[i+1]*w,y=m[i+2]*h,r=max(k===3?4:15,m[i+3]*h)
-   if(k===0||k===5){                                          // it looks for faces, and is not particular
-    const a=r*.8,b=r*1.05,c=r*.4;pen.strokeStyle=pen.fillStyle='rgba(244,250,240,.95)'
-    pen.beginPath();for(const p of [-1,1])for(const q of [-1,1]){pen.moveTo(x+p*a,y+q*(b-c));pen.lineTo(x+p*a,y+q*b);pen.lineTo(x+p*(a-c),y+q*b)}
-    pen.stroke();pen.fillText(k===5?'0 m':round(m[i+4])+' m',x+a+7,y+5)
-   }else if(k===3){pen.strokeStyle='rgba(120,205,215,.85)';pen.beginPath();pen.ellipse(x,y,r*1.2,max(2,r*.4),0,0,TAU);pen.stroke()}
-   else if(k===4){pen.strokeStyle='rgba(214,190,240,.8)';pen.setLineDash([4,5]);pen.strokeRect(x-r,y-r,r*2,r*2);pen.setLineDash([])}
-   else if(k===2){pen.fillStyle='rgba(110,255,185,.9)';pen.beginPath();pen.arc(x,y,4,0,TAU);pen.fill()}
-   else if(blink){pen.strokeStyle=pen.fillStyle='rgba(255,170,60,.95)';pen.beginPath();pen.moveTo(x-8,y-8);pen.lineTo(x+8,y+8);pen.moveTo(x+8,y-8);pen.lineTo(x-8,y+8);pen.stroke();pen.fillText('no signal',x+14,y+5)}
+ function draw(q,s,tide){
+  const blink=floor(s.elapsed*2)%2,bright='#eef6ea'
+  pen.drawImage(strip,round((LEFT-q.yaw)*PX-w/2),round(SKY-q.pitch*PX-h/2),w,h,0,0,w,h)
+  pen.font='11px monospace';pen.lineWidth=1;pen.textAlign='left'
+  for(let j=0;j<q.n;j++){
+   const i=j*5,m=q.marks,k=m[i],x=round(m[i+1])+.5,y=round(m[i+2])+.5,p=m[i+3]
+   if(k===0||k===5){                                          // it frames faces, and is not particular
+    const H=max(10,1.75*p),W=max(2,.24*p),a=max(8,H*.62),b=H*.68,c=a*.45,Y=y-H/2
+    pen.fillStyle='#050807';pen.fillRect(x-W,y-H*.82,2*W,H*.82);pen.beginPath();pen.arc(x,y-H*.9,max(1.4,.15*p),0,TAU);pen.fill()
+    if(k===5&&q.lamp){pen.fillStyle='#fff';pen.fillRect(x+W-.5,y-H*.62,2.4,2.4);pen.fillStyle='rgba(255,255,255,.18)';pen.beginPath();pen.arc(x+W+.7,y-H*.57,7,0,TAU);pen.fill()}
+    pen.strokeStyle=pen.fillStyle=bright;pen.beginPath()
+    for(let e=-1;e<2;e+=2)for(let f=-1;f<2;f+=2){pen.moveTo(x+e*a,Y+f*(b-c));pen.lineTo(x+e*a,Y+f*b);pen.lineTo(x+e*(a-c),Y+f*b)}
+    pen.stroke();pen.fillText(k===5?'0 m':round(m[i+4])+' m',x+a+4,Y+4)
+   }else if(k===3){pen.fillStyle='#020303';pen.strokeStyle='#7fc9d2';pen.beginPath();pen.ellipse(x,y,max(5,1.5*p),max(2,.35*p),0,0,TAU);pen.fill();pen.stroke()}
+   else if(k===4){pen.strokeStyle='#d2bfe6';pen.setLineDash([3,3]);pen.strokeRect(x-8,y-8,16,16);pen.setLineDash([])}
+   else if(k===2){pen.fillStyle='#6effb9';pen.beginPath();pen.arc(x,y,2.6,0,TAU);pen.fill()}
+   else if(blink){pen.strokeStyle=pen.fillStyle='#ffaa3c';pen.beginPath();pen.moveTo(x-5,y-5);pen.lineTo(x+5,y+5);pen.moveTo(x+5,y-5);pen.lineTo(x-5,y+5);pen.stroke();pen.fillText('no signal',x+9,y+4)}
   }
-  pen.fillStyle='rgba(226,240,226,.9)';pen.fillText('● REC',44,46)
-  pen.textAlign='right';if(tide.phase!=='warn'||blink)pen.fillText(tide.open?'LOW WATER  '+clock(tide.left):'NO WAY BACK  '+clock(tide.left),w-44,46)
-  pen.textAlign='center';pen.fillStyle='rgba(226,240,226,.55)';pen.fillText('◂  look  ▸',w/2,h-36)
+  pen.fillStyle=bright;pen.fillText('● REC',26,27);pen.textAlign='right'
+  if(tide.phase!=='warn'||blink)pen.fillText((tide.open?'LOW WATER ':'NO WAY BACK ')+clock(tide.left),w-26,27)
+  pen.textAlign='center';pen.fillText('◂ look ▸',w/2,h-20)
   ink.needsUpdate=true
  }
- let on=false,wait=0,n=0,written=0,yaw=0,pitch=0,yaw0=0,pitch0=0,home=0
- const where=new T.Vector3()
- function picture(slot,s,visit){
-  slot.rt??=new T.WebGLRenderTarget(K.w,K.h,{type:T.HalfFloatType})
-  const M=ISLET.mast,breeze=.0035
-  eye.position.set(M.x+.62,made.head+.08,M.z)
-  eye.rotation.set(pitch+breeze*sin(s.elapsed*.9),yaw+breeze*1.6*sin(s.elapsed*.61),breeze*2*sin(s.elapsed*.7),'YXZ');eye.updateMatrixWorld()
-  // Where the take began. Then nearer: the end of the stones, then on them.
-  const t=visit===1?-1:visit===2?2.4:max(9,14-visit),x=t<0?0:xc(t),z=t<0?32:zc(t)
-  where.set(x,ground(x,z),z);you.position.copy(where)
-  you.rotation.y=visit===1?s.yaw+PI:atan2(M.x-x,M.z-z) // the first time it stands as you stand
-  if(you.userData.lamp)you.userData.lamp.visible=torch.visible
-  survey(slot,where)
-  const old=gl.getRenderTarget(),fog=scene.fog?.density,q=quad.visible
-  you.visible=true;quad.visible=false;if(fog)scene.fog.density=min(fog,K.fog)
-  try{gl.setRenderTarget(slot.rt);gl.render(scene,eye)}
-  finally{gl.setRenderTarget(old);you.visible=false;quad.visible=q;if(fog)scene.fog.density=fog}
- }
+ let on=false,wait=0,n=0,written=0,yaw=0,pitch=0,yaw0=0,pitch0=0,home=0,glimpse=false
  return {
-  get on(){return on},get ready(){return !!gl},you,holes,get hunters(){return hunters},
+  get on(){return on},holes,queue,canvas,
+  // Called while the player is on the islet. The little screen shows a still before anybody looks.
+  ready(s,tide){if(!develop(14))return false;if(!glimpse){glimpse=true;pitch=-.13;yaw=EAST-.1;survey(queue[0],1);queue[0].n=0;draw(queue[0],s,tide)}return true},
   shade(k){u.shut.value=k;u.live.value=0;quad.visible=k>.01},
   open(s){
-   on=true;wait=n=written=holesAt=0;yaw0=s.yaw;pitch0=s.pitch
-   yaw=home=atan2(-(ctx.tower.x-ISLET.mast.x),-(ctx.tower.z-ISLET.mast.z))-.2;pitch=-.085 // it starts on the tower, a little to the right
+   on=true;wait=n=written=0;yaw0=s.yaw;pitch0=s.pitch;findHoles()
+   yaw=home=atan2(-(tower.x-ex),-(tower.z-ez))-.2;pitch=-.1 // it starts on the tower, a little to the right
    u.live.value=1;quad.visible=true;u.tear.value=1
   },
-  close(){on=false;quad.visible=false;u.live.value=0;u.pic.value=null;for(const o of slots)if(o.rt){o.rt.dispose();o.rt=null}},
+  close(){on=false;quad.visible=false;u.live.value=0},
   frame(s,tide,visit){
-   if(!gl)return
-   const step=K.pan*s.dt,east=-PI/2,wy=clamp(home+(s.yaw-yaw0),east-K.wide,east+K.wide),wp=clamp(-.085+(s.pitch-pitch0)*.5,-.4,.06)
-   yaw+=clamp(wy-yaw,-step,step);pitch+=clamp(wp-pitch,-step*.6,step*.6)
+   const step=K.pan*s.dt
+   yaw+=clamp(clamp(home+s.yaw-yaw0,EAST-K.wide,EAST+K.wide)-yaw,-step,step);pitch+=clamp(clamp(-.1+(s.pitch-pitch0)*.5,-DOWN,TOP)-pitch,-step*.6,step*.6)
    u.aspect.value=innerWidth/innerHeight;u.t.value=s.elapsed%600
    u.tear.value+=((written<=K.late?1:tide.phase==='warn'?.12:0)-u.tear.value)*(1-exp(-5*s.dt))
    if((wait-=s.dt)>0)return
    wait=max(0,wait+1/K.hz)
-   picture(slots[n],s,visit);n=(n+1)%slots.length;written++
-   const shown=slots[written>K.late?n:0];u.pic.value=shown.rt.texture;letter(shown,s,tide) // n is now the oldest
+   survey(queue[n],visit);n=(n+1)%queue.length;written++
+   draw(queue[written>K.late?n:0],s,tide) // n is now the oldest
   }
  }
 }
@@ -357,14 +369,14 @@ function sounds(){
   if(!AC)return
   try{
    if(!ac){
-    ac=new AC();out=ac.createGain();out.gain.value=.5;out.connect(ac.destination)
+    ac=new AC();out=ac.createGain();out.gain.value=0;out.connect(ac.destination)
     noise=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate);const d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=random()*2-1
     const src=ac.createBufferSource(),f=ac.createBiquadFilter();src.buffer=noise;src.loop=true;f.type='lowpass';f.frequency.value=520
     rush=ac.createGain();rush.gain.value=0;src.connect(f).connect(rush).connect(out);src.start()
     const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=50;const lf=ac.createBiquadFilter();lf.frequency.value=260
     hum=ac.createGain();hum.gain.value=0;o.connect(lf).connect(hum).connect(out);o.start()
    }
-   if(ac.state==='suspended')ac.resume()?.catch?.(()=>{})
+   if(ac.state==='suspended'&&!document.querySelector('dialog')?.open)ac.resume()?.catch?.(()=>{})
   }catch{}
  }
  addEventListener('keydown',wake);addEventListener('pointerdown',wake)
@@ -385,7 +397,7 @@ function sounds(){
   s.connect(f).connect(g).connect(p).connect(out);s.start(t,random()*2,len+.05)
  }
  return {
-  loops(m,water,mains){muted=m;if(!ac)return;hold(rush.gain,m?0:water);hold(hum.gain,m?0:mains)},
+  loops(m,water,mains){if(!ac)return;if(m!==muted)out.gain.setTargetAtTime(m?0:.5,ac.currentTime,.03);muted=m;hold(rush.gain,m?0:water);hold(hum.gain,m?0:mains)},
   bell(v,pan){for(const [r,l,k] of [[1,3.2,.5],[2.4,1.9,.32],[3.86,1,.2],[5.9,.4,.12]])tone(331*r,329*r,l,v*k,pan)},
   knock(pan){tone(92,41,.24,.5,pan);burst(240,.11,.22,pan)},          // underneath the boards
   creak(pan){tone(210+90*random(),150,.3,.035,pan,'sawtooth');burst(900,.16,.05,pan)},
@@ -436,7 +448,7 @@ export function create(ctx){
    if(s.speed>K.walk&&looked>.5||!atViewer()||shared.onStage?.()==='sea')return shut()
    eye.frame(s,tide,looks);put('E  /  Leave it');return
   }
-  const near=atViewer()&&!(s.dead>0)&&eye.ready
+  const near=hypot(player.x-ISLET.x,player.z-ISLET.z)<9&&eye.ready(s,tide)&&atViewer()&&!(s.dead>0)
   holding=held&&near&&s.speed<K.walk?holding+s.dt:max(0,holding-s.dt*3)
   eye.shade(smooth(.1,1,holding/K.hold))
   put(near&&holding<.05?'Hold E  /  Look back':'')
