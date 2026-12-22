@@ -1,0 +1,149 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Axiom • Soundboard</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0d1112;color:#d9ddd6;font:13px/1.5 ui-monospace,Consolas,monospace}
+header{position:sticky;top:0;z-index:1;background:#0d1112;border-bottom:1px solid #2b3334;padding:12px 18px}
+h1{font-size:14px;font-weight:600;margin:0 0 8px}
+#bar{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center}
+label{display:inline-flex;align-items:center;gap:8px}
+input[type=range]{accent-color:#c98f7b;width:150px}
+input[type=checkbox]{accent-color:#c98f7b}
+output{min-width:4.2em;color:#98a39f}
+button{font:inherit;color:inherit;background:#1a2122;border:1px solid #384244;border-radius:4px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:#7d8a87}
+:is(button,input):focus-visible{outline:2px solid #c98f7b;outline-offset:2px}
+canvas{display:block;width:100%;height:150px;margin-top:10px;background:#000;border-radius:4px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px;padding:16px 18px 40px}
+section{border:1px solid #2b3334;border-radius:6px;padding:12px}
+section.on{border-color:#c98f7b}
+section.on .play{background:#c98f7b;border-color:#c98f7b;color:#111}
+.head{display:flex;gap:8px}.play{flex:1;text-align:left;font-weight:600}
+section p{margin:8px 0;color:#98a39f}
+section label{display:grid;grid-template-columns:70px 1fr 4em;margin:2px 0}
+section input[type=range]{width:100%}
+section output{min-width:0;text-align:right}
+.changed output{color:#eab59f}
+#note{color:#98a39f;margin:8px 0 0}
+</style>
+<header>
+<h1>Axiom soundboard</h1>
+<div id="bar">
+<label>Volume <input id="volume" type="range" min="0" max="1" step=".01" value=".6"><output></output></label>
+<label>Distance <input id="distance" type="range" min="0.5" max="50" step=".5" value="2"><output></output></label>
+<label><input id="behind" type="checkbox"> Behind me</label>
+<label><input id="loop" type="checkbox"> Loop with random gaps</label>
+<button id="stop">Stop all</button>
+<button id="copy">Copy settings</button>
+<button id="reset">Reset all</button>
+</div>
+<canvas id="view" width="1200" height="300" aria-label="Live spectrogram"></canvas>
+<p id="note">Use headphones. Click a sound to play it and again to stop it. A changed slider applies the next time the sound plays.</p>
+</header>
+<main></main>
+<script type="module">
+import {VOICES,TUNE,FLAT,RAW,spatial} from './horror/voices.js'
+const $=q=>document.querySelector(q),note=t=>$('#note').textContent=t
+const KEY='axiom-soundboard'
+let saved={};try{saved=JSON.parse(localStorage.getItem(KEY))||{}}catch{}
+const settings={},playing={}
+for(const n in VOICES)settings[n]=Object.fromEntries(Object.entries(VOICES[n].params).map(([k,[v]])=>[k,saved[n]?.[k]??v]))
+// Remember only what was changed, so new values in the game are not hidden by old ones here.
+const save=()=>{
+ const own={};for(const n in settings)for(const k in settings[n])if(Math.abs(settings[n][k]-VOICES[n].params[k][0])>1e-6)(own[n]??={})[k]=settings[n][k]
+ try{localStorage.setItem(KEY,JSON.stringify(own))}catch{}
+}
+const tidy=v=>String(+(+v).toFixed(3))
+
+// ---- sound
+let ac,out,look
+async function start(){
+ if(!ac){
+  ac=new AudioContext();out=ac.createGain();look=ac.createAnalyser()
+  const press=ac.createDynamicsCompressor();press.threshold.value=-18;press.knee.value=12;press.ratio.value=4;press.attack.value=.004;press.release.value=.22 // the game's
+  look.fftSize=4096;look.smoothingTimeConstant=0;look.minDecibels=-95;look.maxDecibels=-22
+  out.connect(press).connect(look).connect(ac.destination);out.gain.value=+$('#volume').value
+  requestAnimationFrame(draw)
+ }
+ if(ac.state!=='running')await ac.resume()
+}
+const place=p=>p.space?.set(0,$('#behind').checked?1:-1,+$('#distance').value)
+function sound(n){
+ const p=playing[n];if(!p)return
+ const space=RAW.has(n)?null:spatial(ac,out,FLAT.has(n)||+$('#distance').value>TUNE.heads)
+ p.space=space;if(space)place(p)
+ p.stop=VOICES[n](ac,space?space.input:out,{...settings[n],ended(){
+  space?.off()
+  if(playing[n]!==p)return
+  if($('#loop').checked)p.timer=setTimeout(()=>sound(n),600+Math.random()**2*9000)
+  else halt(n)
+ }})
+}
+async function toggle(n){
+ if(playing[n])return halt(n)
+ playing[n]={};card[n].classList.add('on');card[n].querySelector('.play').setAttribute('aria-pressed','true')
+ try{await start();sound(n)}catch(e){halt(n);note(`${n} failed: ${e.message}`);console.error(e)}
+}
+function halt(n){
+ const p=playing[n];if(!p)return
+ delete playing[n];clearTimeout(p.timer);p.stop?.()
+ card[n].classList.remove('on');card[n].querySelector('.play').setAttribute('aria-pressed','false')
+}
+
+// ---- one card to a voice
+const card={},main=$('main')
+for(const n in VOICES){
+ const el=card[n]=document.createElement('section'),params=VOICES[n].params
+ el.innerHTML=`<div class="head"><button class="play" aria-pressed="false"></button><button class="undo">Reset</button></div><p></p>`
+ el.querySelector('.play').textContent=n;el.querySelector('p').textContent=VOICES[n].about
+ const rows=[]
+ for(const k in params){
+  const [def,lo,hi]=params[k],whole=k==='count'||k==='mouths',row=document.createElement('label'),name=document.createElement('span'),input=document.createElement('input'),value=document.createElement('output')
+  name.textContent=k;Object.assign(input,{type:'range',min:lo,max:hi,step:whole?1:(hi-lo)/200})
+  const show=()=>{value.textContent=tidy(settings[n][k]);row.classList.toggle('changed',Math.abs(settings[n][k]-def)>1e-6)}
+  input.value=settings[n][k];show()
+  input.oninput=()=>{settings[n][k]=+(+input.value).toFixed(3);show();save()}
+  rows.push(()=>{settings[n][k]=def;input.value=def;show()})
+  row.append(name,input,value);el.append(row)
+ }
+ el.reset=()=>rows.forEach(f=>f())
+ el.querySelector('.play').onclick=()=>toggle(n)
+ el.querySelector('.undo').onclick=()=>{el.reset();save()}
+ main.append(el)
+}
+
+// ---- the bar
+const label=(id,f)=>{const i=$('#'+id),o=i.nextElementSibling,go=()=>{o.textContent=f(+i.value)};i.addEventListener('input',go);go()}
+label('volume',v=>Math.round(v*100)+'%');label('distance',v=>v+' m')
+$('#volume').addEventListener('input',e=>out?.gain.setTargetAtTime(+e.target.value,ac.currentTime,.02))
+for(const id of ['distance','behind'])$('#'+id).addEventListener('input',()=>{for(const n in playing)place(playing[n])})
+// Anything waiting out its gap when looping is switched off is finished.
+$('#loop').onchange=e=>{if(!e.target.checked)for(const n in playing)if(playing[n].timer&&ac.currentTime>(playing[n].stop?.end??0))halt(n)}
+$('#stop').onclick=()=>Object.keys(playing).forEach(halt)
+$('#reset').onclick=()=>{for(const n in card)card[n].reset();save();note('Every slider is back to the game\'s own value.')}
+$('#copy').onclick=async()=>{
+ const text=JSON.stringify(settings,null,1)
+ try{await navigator.clipboard.writeText(text);note('Copied. Paste it back to us.')}
+ catch{const a=document.createElement('textarea');a.value=text;document.body.append(a);a.select();const ok=document.execCommand('copy');a.remove();note(ok?'Copied. Paste it back to us.':'The browser refused to copy. The settings are in the console.');if(!ok)console.log(text)}
+}
+
+// ---- spectrogram: 20 Hz at the bottom, 16 kHz at the top, newest on the right
+const view=$('#view'),g=view.getContext('2d'),W=view.width,H=view.height,strip=g.createImageData(2,H)
+g.fillStyle='#000';g.fillRect(0,0,W,H)
+let bins
+function draw(){
+ requestAnimationFrame(draw)
+ if(!Object.keys(playing).length&&!bins?.some(v=>v))return bins=null
+ bins=new Uint8Array(look.frequencyBinCount);look.getByteFrequencyData(bins)
+ for(let y=0;y<H;y++){
+  const hz=20*800**(1-y/H),i=hz/ac.sampleRate*look.fftSize,a=Math.floor(i),v=(bins[a]+((bins[a+1]||0)-bins[a])*(i-a))/255
+  for(let x=0;x<2;x++){const o=(y*2+x)*4;strip.data[o]=255*Math.min(1,v*1.9);strip.data[o+1]=255*Math.max(0,v*1.6-.45);strip.data[o+2]=255*(v<.5?v*.8:Math.max(.4,v*2-1.1));strip.data[o+3]=255}
+ }
+ g.drawImage(view,-2,0);g.putImageData(strip,W-2,0)
+ g.fillStyle='#8a9693';g.font='18px monospace'
+ g.fillStyle='#000';g.fillRect(0,0,74,H);g.fillStyle='#8a9693'
+ for(const [hz,t] of [[50,'50 Hz'],[200,'200'],[1000,'1 k'],[5000,'5 k']])g.fillText(t,6,H*(1-Math.log(hz/20)/Math.log(800))+6)
+}
+window.board={toggle,playing,settings} // for tests
+</script></html>

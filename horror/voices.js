@@ -870,8 +870,9 @@ export function create(ctx){
   // THE USHER breathes through what covers it, and unfolds one joint to each of your steps.
   usher(m,dt){
    const k=closeness(m.d),joints=clamp(floor((11.6-m.d)/1.5),0,6)
+   if(m.new)m.cracked=-9
    if(m.new||m.jumped){m.joints=m.new?0:joints;say(m,'usher','sheetFlap',{dur:1.1,rate:2.2},.9)}
-   if(joints>(m.joints??0)){say(m,'usher','jointCrack',{count:1+joints,spread:.18+.11*joints,size:1.25-.05*joints},1.1);m.joints=joints}
+   if(joints>(m.joints??0)&&m.age-(m.cracked??-9)>.35){m.cracked=m.age;say(m,'usher','jointCrack',{count:1+joints,spread:.18+.11*joints,size:1.25-.05*joints},1.1);m.joints=joints}
    if(m.d>13)m.joints=0
    if((m.breath??0)<=m.age){
     const period=lerp(4.6,2.1,k);m.breath=m.age+period*(1.05+.5*random())

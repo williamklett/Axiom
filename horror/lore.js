@@ -25,7 +25,7 @@ export const TUNE={
 
 // at: metres east and south of the place. inside: the shack's own frame, height above the ground there, or above the ground at a second point (the table).
 export const FRAGMENTS=[
- {id:'path',place:'shack',kind:'page',inside:[-1,-.35,.056],text:'Lamp out from 02.10. By 02.40 there were trees on the path. Nobody saw one move.'},
+ {id:'path',place:'shack',kind:'page',inside:[-1,-.35,.075],text:'Lamp out from 02.10. By 02.40 there were trees on the path. Nobody saw one move.'},
  {id:'tallies',place:'shack',kind:'plank',inside:[-.95,1.72,.06],text:'I cut one mark. I have the knife, and I cut one mark.'},
  {id:'oil',place:'shack',kind:'jar',inside:[1.74,-.7,.777,1.95,-1.02],text:'LAMP OIL. Not to be opened this side of the rim. Ask the lanterns.'},
  {id:'without',place:'The Bowl',kind:'tape',at:[-5,-7],when:'bowl',text:'We went down for him with lanterns. The last of us forgot hers, and walked out the other side.'},
