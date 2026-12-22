@@ -46,7 +46,7 @@ export const TUNE={
  facing:{time:80,within:35,fewest:4},
  door:{near:14,far:22,wide:.43,most:150,to:[28,75],lost:45},
  sky:{hang:12,resume:5,more:7},
- torch:{time:4,behind:5},
+ torch:{time:4,behind:3.4},
  leaving:{step:.5,within:40,fewest:4,pause:.7,rush:70,look:4,most:170,gap:.85},
  pit:{near:12,far:20,r:[1.25,2],most:150,fall:1.5,dark:1.1,wake:2.6},
  eye:{rise:20,lag:3,stare:10,most:[120,180],fade:8,blink:2.6,up:.66,half:.36,far:195},
@@ -598,7 +598,7 @@ export function create(ctx){
     vec4 v=viewMatrix*vec4(p,1.);float d=length(v.xyz);
     lit=beam*smoothstep(.85,.955,-v.z/d)*min(1.,16./(d*d+4.));
     clear=(1.-smoothstep(8.,12.,d))*smoothstep(.12,.4,d);
-    gl_Position=projectionMatrix*v;gl_PointSize=clamp(tall*.032/max(.1,-v.z),2.,26.);
+    gl_Position=projectionMatrix*v;gl_PointSize=clamp(tall*.032/max(.1,-v.z),2.,tall*.026);
    }`,
    fragmentShader:`uniform vec3 haze;uniform float show;varying float lit,clear;
    void main(){
@@ -672,7 +672,7 @@ export function create(ctx){
    },
    tick(s,t){
     if(sees(x,land(x,z)+1.45,z,.3)||real===torch.visible)gone+=dt/.12                          // turn round, and nobody is there
-    const u=smooth(0,1,t/C.time),h=a-way*mix(-.75,.62,u)+.03*sin(t*5.1),d=8.5+1.6*sin(t*1.7)
+    const h=a-way*mix(-.75,.62,smooth(0,1,t/C.time))+.03*sin(t*5.1),d=7+1.2*sin(t*1.7)
     lamp.position.set(x,land(x,z)+1.42+.02*sin(t*7),z)
     lamp.target.position.set(x-sin(h)*d,land(x-sin(h)*d,z-cos(h)*d)+.15*sin(t*3.3),z-cos(h)*d)
     lamp.intensity=torch.intensity*smooth(0,.35,t)*(1-smooth(C.time-.4,C.time,t))*(1-min(1,gone))

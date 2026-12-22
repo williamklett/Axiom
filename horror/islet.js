@@ -28,7 +28,7 @@ const TUNE={
 const zc=t=>20.4+.012*t*t+.5*sin(.7*t),xc=t=>-46-1.42*t
 export const ISLET={
  x:-76,z:25,path:{from:4.3,to:18.1,step:1.42},
- viewer:{x:-75.7,z:23.45},mast:{x:-77.55,z:24.3,high:12},buoy:{x:-61,z:31.5},tea:{x:-75.15,z:24.3},
+ viewer:{x:-72.8,z:24.1},mast:{x:-73.5,z:22.9,high:12},buoy:{x:-61,z:31.5},tea:{x:-73.2,z:26.3}, // all in front of the drowned city's wall, x about -74.7
  rule:'Go out at low water. Every second at the viewer spends four of it. When the bell starts you have 25 s; caught past half-way, you stay.'
 }
 const clamp=(v,a=0,b=1)=>max(a,min(b,v)),smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a));return t*t*(3-2*t)}
@@ -131,7 +131,7 @@ function build(ctx){
  S.rod(V(M.x+.13,my+5.4,M.z),V(M.x+.1,head,M.z),.075,0x7a6d5b,WOOD,.05,8)
  for(const y of [5.55,5.75,6.05,6.2])S.rod(V(M.x+.06,my+y,M.z),V(M.x+.06,my+y+.09,M.z),.17,0x8d8066,PLAIN,.17,9)
  for(let i=0;i<9;i++)S.rod(V(M.x+.03,my+.9+i*.55,M.z-.2),V(M.x+.03,my+.9+i*.55+.03*(i%3-1),M.z+.2),.018,0x774630,IRON) // rungs, too few
- for(const a of [.6,2.5,4.4]){const gx=M.x+2.3*cos(a),gz=M.z+2*sin(a);S.wire([V(M.x+.1,my+9.6,M.z),V((M.x+gx)/2,my+4.7,(M.z+gz)/2),V(gx,max(ground(gx,gz),0)-.05,gz)],.011,0x514941)}
+ for(const a of [-1.3,.1,1.5]){const gx=M.x+2.3*cos(a),gz=M.z+2*sin(a);S.wire([V(M.x+.1,my+9.6,M.z),V((M.x+gx)/2,my+4.7,(M.z+gz)/2),V(gx,max(ground(gx,gz),0)-.05,gz)],.011,0x514941)}
  S.box(M.x+.2,head+.1,M.z,.52,.24,.26,0x9a978c,IRON);S.box(M.x+.24,head+.25,M.z,.66,.025,.34,0x774630,IRON)
  S.rod(V(M.x+.4,head+.09,M.z),V(M.x+.56,head+.08,M.z),.085,0x23282a,IRON,.095,14)
  S.wire([V(M.x+.12,head-.05,M.z+.06),V(M.x+.16,my+7,M.z+.1),V(M.x+.2,my+2.2,M.z-.02),V((M.x+B.x)/2,my+.62,(M.z+B.z)/2),V(B.x-.02,by+.45,B.z+.05),V(B.x,by+1.05,B.z+.02)],.016,0x171614,PLAIN,40)
@@ -144,7 +144,8 @@ function build(ctx){
  for(let i=0;i<3;i++)for(const s of [-.19,.19])plank(C.x+s*sn,cy+.1+i*.12,C.z+s*cn,.5,.09,.02)
  for(const s of [-.24,.24])plank(C.x+s*cn,cy+.2,C.z-s*sn,.02,.36,.38)
  S.mesh();ctx.contact?.(C.x,C.z,.6,.5)
- ctx.blockers.push([B.x,B.z,.1],[M.x,M.z,.14]) // only what the player could not walk through; nothing on the path
+ // Only what nobody could walk through: the post, the mast, and the wall of the drowned city, which stands on this rock. Nothing on the path.
+ ctx.blockers.push([B.x,B.z,.1],[M.x,M.z,.14]);for(let z=21.5;z<28.8;z+=.8)ctx.blockers.push([-75.5+(z-23.1)*.36,z,.4])
  const screen=new T.Mesh(new T.PlaneGeometry(.38,.25),new T.MeshBasicMaterial({color:0x1a2a26}))
  screen.position.set(B.x-.2,by+1.32,B.z);screen.rotation.set(0,-PI/2,0);scene.add(screen)
 
@@ -220,11 +221,13 @@ function buildRings({T,scene},time){
 // Slow-scan television: one small canvas, four stills a second. The 3D scene is never rendered twice. The ground is drawn once,
 // a few columns a frame while the player is out here, as a strip seen from the mast; stills are cut from it and written on.
 function buildEye(ctx,made){
- const {T,scene,cam,ground,player,torch,relays,tower}=ctx,K=TUNE.look,MOST=28,w=K.w,h=K.h,E=made.head
+ const {T,scene,ground,player,torch,relays,tower}=ctx,K=TUNE.look,MOST=28,w=K.w,h=K.h,E=made.head
  const PX=h/(K.fov*PI/180),half=w/2/PX,EAST=-PI/2,LEFT=EAST+K.wide+half,TOP=.24,DOWN=.34 // pixels per radian; yaw of the strip's left edge
  const make=(a,b)=>{const c=document.createElement('canvas');c.width=a;c.height=b;return c}
  const strip=make(Math.ceil(2*(K.wide+half)*PX),Math.ceil((TOP+DOWN+K.fov*PI/180)*PX)),land=strip.getContext('2d'),SKY=(TOP+K.fov*PI/360)*PX
- const canvas=make(w,h),pen=canvas.getContext('2d'),ink=new T.CanvasTexture(canvas);ink.generateMipmaps=false;ink.minFilter=T.LinearFilter
+ const canvas=make(w,h),pen=canvas.getContext('2d'),view=document.createElement('div'),noise=make(256,256)
+ view.id='islet-eye';view.append(canvas);document.getElementById('film').before(view)
+ {const g=noise.getContext('2d'),d=g.createImageData(256,256);for(let i=0;i<d.data.length;i+=4){d.data[i]=d.data[i+1]=d.data[i+2]=random()*255;d.data[i+3]=26};g.putImageData(d,0,0)}
  const M=ISLET.mast,ex=M.x+.62,ez=M.z
  const across=(x,z)=>{let a=LEFT-atan2(-(x-ex),-(z-ez));return (a+(a<-PI?TAU:a>PI?-TAU:0))*PX},down=(x,y,z)=>SKY-Math.atan((y-E)/hypot(x-ex,z-ez))*PX
  const grey=v=>{v=round(255*clamp(v));return 'rgb('+round(v*.8)+','+v+','+round(v*.9)+')'}
@@ -263,26 +266,6 @@ function buildEye(ctx,made){
   land.fillStyle=grey(.9);land.fillRect(X-1.5*s,Y-17.9*s,3*s,2*s)
   for(const r of relays){const q=PX/hypot(r.x-ex,r.z-ez),X=across(r.x,r.z),Y=down(r.x,ground(r.x,r.z),r.z);land.fillStyle=grey(.05);land.fillRect(X-.42*q,Y-1.8*q,.84*q,1.8*q);land.fillRect(X-1,Y-3.2*q,2,3.2*q)}
  }
-
- const u={pic:{value:ink},aspect:{value:1.7},t:{value:0},shut:{value:0},live:{value:0},tear:{value:0}}
- const quad=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,uniforms:u,
-  vertexShader:'varying vec2 q;void main(){q=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader:`varying vec2 q;uniform sampler2D pic;uniform float aspect,t,shut,live,tear;
-   float h(vec2 s){vec3 a=fract(s.xyx*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
-   void main(){
-    vec2 p=(q-.5)*vec2(aspect,1.);
-    if(live<.5){float r=length(p*vec2(.8,1.));gl_FragColor=vec4(0.,0.,0.,smoothstep(1.15-1.15*shut,1.35-1.1*shut,r));return;}
-    float H=min(.9,.96*aspect/1.7778);vec2 s=p/H/vec2(1.7778,1.)+.5,e=abs(s-.5)*vec2(1.7778,1.);
-    float edge=1.-smoothstep(.045,.062,length(max(e-vec2(.8289,.44),0.)));
-    float row=floor(s.y*180.);
-    s.x+=(h(vec2(row,floor(t*12.)))-.5)*(.0016+.16*tear*step(.6,h(vec2(floor(s.y*14.),floor(t*9.)))));
-    vec3 c=texture2D(pic,s).rgb;c*=.84+.16*sin(s.y*180.*6.2832);
-    c+=(h(floor(s*vec2(320.,180.))+floor(t*15.))-.5)*(.012+.3*tear)*vec3(.8,1.,.9);
-    c+=.02*smoothstep(.05,0.,abs(fract(s.y-t*.11)-.5));
-    gl_FragColor=vec4(max(c,0.)*edge*(1.-1.2*dot(s-.5,s-.5)),1.);
-   }`}))
- quad.frustumCulled=false;quad.renderOrder=9999;quad.visible=false;cam.add(quad)
- ink.colorSpace=T.SRGBColorSpace;made.screen.material.map=ink;made.screen.material.color.setHex(0x9fb5aa);made.screen.material.needsUpdate=true
 
  const holes=[]
  function findHoles(){ // living.js writes each pit's centre and radius into its mesh
@@ -330,28 +313,30 @@ function buildEye(ctx,made){
    else if(k===2){pen.fillStyle='#6effb9';pen.beginPath();pen.arc(x,y,2.6,0,TAU);pen.fill()}
    else if(blink){pen.strokeStyle=pen.fillStyle='#ffaa3c';pen.beginPath();pen.moveTo(x-5,y-5);pen.lineTo(x+5,y+5);pen.moveTo(x+5,y-5);pen.lineTo(x-5,y+5);pen.stroke();pen.fillText('no signal',x+9,y+4)}
   }
+  // Snow, and a few lines of the picture out of step: many while it tunes in, some when the water is coming.
+  pen.drawImage(noise,-floor(random()*128),-floor(random()*100));pen.drawImage(noise,256-floor(random()*32),-floor(random()*100));pen.drawImage(noise,-floor(random()*128),156);pen.drawImage(noise,256-floor(random()*32),156)
+  for(let i=0,n=written<=K.late?22:tide.phase==='warn'?4:1;i<n;i++){const y=floor(random()*(h-14)),q=3+floor(random()*10);pen.drawImage(canvas,0,y,w,q,floor((random()-.5)*(n>9?120:14)),y,w,q)}
   pen.fillStyle=bright;pen.fillText('● REC',26,27);pen.textAlign='right'
   if(tide.phase!=='warn'||blink)pen.fillText((tide.open?'LOW WATER ':'NO WAY BACK ')+clock(tide.left),w-26,27)
   pen.textAlign='center';pen.fillText('◂ look ▸',w/2,h-20)
-  ink.needsUpdate=true
  }
- let on=false,wait=0,n=0,written=0,yaw=0,pitch=0,yaw0=0,pitch0=0,home=0,glimpse=false
+ let on=false,wait=0,n=0,written=0,yaw=0,pitch=0,yaw0=0,pitch0=0,home=0,glimpse=false,dark=0
  return {
   get on(){return on},holes,queue,canvas,
   // Called while the player is on the islet. The little screen shows a still before anybody looks.
-  ready(s,tide){if(!develop(14))return false;if(!glimpse){glimpse=true;pitch=-.13;yaw=EAST-.1;survey(queue[0],1);queue[0].n=0;draw(queue[0],s,tide)}return true},
-  shade(k){u.shut.value=k;u.live.value=0;quad.visible=k>.01},
+  ready(s,tide){if(!develop(14))return false;if(!glimpse){glimpse=true;pitch=-.13;yaw=EAST-.1;survey(queue[0],1);queue[0].n=0;draw(queue[0],s,tide)
+   const ink=new T.CanvasTexture(canvas);ink.generateMipmaps=false;ink.minFilter=T.LinearFilter;ink.colorSpace=T.SRGBColorSpace // uploaded once
+   made.screen.material.map=ink;made.screen.material.color.setHex(0x9fb5aa);made.screen.material.needsUpdate=true}return true},
+  shade(k){k=round(k*20)/20;if(k!==dark){dark=k;view.style.opacity=k;view.className=''}},
   open(s){
    on=true;wait=n=written=0;yaw0=s.yaw;pitch0=s.pitch;findHoles()
    yaw=home=atan2(-(tower.x-ex),-(tower.z-ez))-.2;pitch=-.1 // it starts on the tower, a little to the right
-   u.live.value=1;quad.visible=true;u.tear.value=1
+   dark=1;view.style.opacity=1;view.className='on';pen.fillStyle='#050807';pen.fillRect(0,0,w,h)
   },
-  close(){on=false;quad.visible=false;u.live.value=0},
+  close(){on=false;dark=0;view.style.opacity=0;view.className=''},
   frame(s,tide,visit){
    const step=K.pan*s.dt
    yaw+=clamp(clamp(home+s.yaw-yaw0,EAST-K.wide,EAST+K.wide)-yaw,-step,step);pitch+=clamp(clamp(-.1+(s.pitch-pitch0)*.5,-DOWN,TOP)-pitch,-step*.6,step*.6)
-   u.aspect.value=innerWidth/innerHeight;u.t.value=s.elapsed%600
-   u.tear.value+=((written<=K.late?1:tide.phase==='warn'?.12:0)-u.tear.value)*(1-exp(-5*s.dt))
    if((wait-=s.dt)>0)return
    wait=max(0,wait+1/K.hz)
    survey(queue[n],visit);n=(n+1)%queue.length;written++
@@ -414,7 +399,9 @@ export function create(ctx){
  const made=build(ctx),sheet=buildSheet(ctx),rings=buildRings(ctx,sheet.time),eye=buildEye(ctx,made),sound=sounds()
  const menu=document.querySelector('dialog')
  const style=document.createElement('style'),prompt=document.createElement('div')
- style.textContent='#islet{position:fixed;pointer-events:none;bottom:calc(16% + 3.6em);width:100%;text-align:center}body.clean #islet,body:has(dialog[open]) #islet{display:none}body.islet-eye :is(aside,#aim,footer){visibility:hidden}'
+ style.textContent='#islet{position:fixed;pointer-events:none;bottom:calc(16% + 3.6em);width:100%;text-align:center}body.clean #islet,body:has(dialog[open]) #islet{display:none}body.islet-eye :is(aside,#aim,footer,#errands){visibility:hidden}'+
+  '#islet-eye{position:fixed;inset:0;z-index:0;opacity:0;pointer-events:none;background:#010202;display:grid;place-items:center}#islet-eye canvas{position:static;width:min(94vw,158vh);height:auto;aspect-ratio:16/9;border-radius:3.4vw;visibility:hidden;filter:contrast(1.12) brightness(.92)}#islet-eye.on canvas{visibility:visible}'+
+  '#islet-eye.on:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(#0000 0 2px,#0004 2px 3px),radial-gradient(ellipse,#0000 48%,#000b 92%)}'
  prompt.id='islet';document.head.append(style);document.body.append(prompt)
  let words='';const put=t=>{if(t!==words)prompt.textContent=words=t}
 
@@ -425,10 +412,11 @@ export function create(ctx){
  let ringSide=1,ringAt=0,ringLeft=8,ringGap=0,wet=0
 
  const pan=(x,z)=>clamp(sin(atan2(x-player.x,player.z-z)+s.yaw),-.9,.9)
+ const away=()=>!!ctx.inStack?.() // in the other city: this one goes on without them
  const atViewer=()=>hypot(player.x-B.x,player.z-B.z)<K.near
  // -- E, only at the viewer. Capture phase, so island.js does not also answer it.
  addEventListener('keydown',e=>{
-  if(ctx.inStack?.()||e.code!=='KeyE'||!s||menu?.open||e.ctrlKey||e.altKey||e.metaKey||s.dead>0||s.top)return
+  if(ctx.inStack?.()||e.code!=='KeyE'||!s||menu?.open||e.ctrlKey||e.altKey||e.metaKey||s.dead>0||s.top||away())return
   if(eye.on){e.stopPropagation();if(!e.repeat)shut();return}
   if(atViewer()){e.stopPropagation();if(!e.repeat)held=true}
  },true)
@@ -441,14 +429,14 @@ export function create(ctx){
   if(looked>3)teaTo=teaTo<.2?1:teaTo-.27 // somebody has had some of it. When it is empty it is full
  }
  function viewer(){
-  if(s.dead>0||s.top){shut();held=false}
+  if(s.dead>0||s.top||away()){shut();held=false}
   if(eye.on){
    looked+=s.dt
    // Walking, or the thing in the sea, takes your face off the glass.
    if(s.speed>K.walk&&looked>.5||!atViewer()||shared.onStage?.()==='sea')return shut()
    eye.frame(s,tide,looks);put('E  /  Leave it');return
   }
-  const near=hypot(player.x-ISLET.x,player.z-ISLET.z)<9&&eye.ready(s,tide)&&atViewer()&&!(s.dead>0)
+  const near=!away()&&hypot(player.x-B.x,player.z-B.z)<9&&eye.ready(s,tide)&&atViewer()&&!(s.dead>0)
   holding=held&&near&&s.speed<K.walk?holding+s.dt:max(0,holding-s.dt*3)
   eye.shade(smooth(.1,1,holding/K.hold))
   put(near&&holding<.05?'Hold E  /  Look back':'')
@@ -495,7 +483,7 @@ export function create(ctx){
  // only started, on to the islet if they are past half-way. It never lets go mid-way, and never moves them off the stones.
  function current(){
   const t=(-46-player.x)/P.step,d=player.z-zc(t)
-  if(tide.open||s.dead>0||s.top||t<=P.from||t>=P.to||abs(d)>1.6){lastT=null;dir=0;flow=0;return}
+  if(tide.open||s.dead>0||s.top||away()||t<=P.from||t>=P.to||abs(d)>1.6){lastT=null;dir=0;flow=0;return}
   if(!dir){
    dir=t>(P.from+P.to)/2?1:-1;lastT=t
    if(!told){told=true;ctx.say(dir>0?'It has closed behind you. Keep going.':'The water is over the stones.')}

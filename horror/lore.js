@@ -186,7 +186,7 @@ export function create(ctx){
  style.textContent=`#lore,#lore-count{position:fixed;pointer-events:none;opacity:0;transition:opacity ${TUNE.fade}s ease;font-family:monospace}
 #lore{left:50%;bottom:24%;width:min(54ch,92vw);transform:translateX(-50%);padding:1.1em 2.6em;text-align:center;font-size:14px;line-height:1.7;color:#ece5cf;text-shadow:0 0 5px #000,0 1px 2px #000;background:radial-gradient(closest-side,#000a,#0006 60%,#0000)}
 #lore-count{left:0;width:100%;bottom:calc(25% - 2.4em);text-align:center;font-size:11px;letter-spacing:.18em;color:#e2dcc8;text-shadow:0 0 4px #000,0 0 4px #000}
-body.clean :is(#lore,#lore-count),body:has(dialog[open]) :is(#lore,#lore-count){display:none}`
+body:is(.clean,.islet-eye) :is(#lore,#lore-count),body:has(dialog[open]) :is(#lore,#lore-count){display:none}`
  const words=document.createElement('div'),count=document.createElement('div')
  words.id='lore';count.id='lore-count'
  document.head.append(style);document.body.append(words,count)
@@ -226,7 +226,7 @@ body.clean :is(#lore,#lore-count),body:has(dialog[open]) :is(#lore,#lore-count){
 
  return {items,meshes, // for tests
   update(s){
-   const dead=s.dead>0,now=s.elapsed
+   const dead=s.dead>0,now=s.elapsed,away=dead||s.top||!!ctx.inStack?.() // inStack: in the other city, not here
    watch(s,dead)
    if(s.take!==take){
     take=s.take
@@ -249,10 +249,10 @@ body.clean :is(#lore,#lore-count),body:has(dialog[open]) :is(#lore,#lore-count){
     const dy=i.y+i.eye-player.y-1.61,k=(dx*fx+dy*fy+dz*fz)/(hypot(d,dy)||1)
     if(k>most){most=k;best=i}
    }
-   if(dead||s.top)best=null
+   if(away)best=null
    gaze=best&&best===looked?gaze+s.dt:0;looked=best
    const reading=gaze>=TUNE.settle?best:null
-   read(reading,now,dead||s.top)
+   read(reading,now,away)
    if(reading&&reading===shown&&lit&&!found.has(reading.f.id)){
     found.add(reading.f.id);save(FOUND,found)
     count.textContent=min(found.size,FRAGMENTS.length)+' / '+FRAGMENTS.length
