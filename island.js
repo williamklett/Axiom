@@ -539,7 +539,9 @@ function record(line){
 const tool=()=>keys.has('KeyC')?(loc===1&&relays[0].on?2:loc===2&&relays[1].on?1:0):0
 function survival(dt){
  if(top||won){damage=0;return}
- damage=exposure(loc,speed,tool(),damage,dt)
+ // Mercy: the laws fill at 55% speed (about 6.5 s to erase instead of 3.6) and still drain at full speed.
+ const exposed=exposure(loc,speed,tool(),damage,dt)
+ damage=exposed>damage?damage+(exposed-damage)*.55:exposed
  if(damage>=3.6){
   const clue=loc===1?'The tape lost me when I stopped.':'Every footstep erased a little more of me.'
   discoveries.add(regions[loc].name+' / '+clue)

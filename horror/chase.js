@@ -12,8 +12,8 @@ const {sin,cos,hypot,atan2,PI,max,min,abs,exp,random}=Math
 
 // Every number. Metres, seconds, metres per second, radians.
 export const TUNE={
- grace:45,            // nothing kills this early in a take
- warn:3,              // least time a pursuit must have lasted before it may kill
+ grace:60,            // nothing kills this early in a take
+ warn:5,              // least time a pursuit must have lasted before it may kill
  touch:1.1,           // contact distance
  edge:72,             // farthest from the centre either may stand: beyond are only sea stacks
  player:{run:4.85,moving:1}, // used only if ctx.speeds is missing; moving is the survival law's threshold
@@ -21,9 +21,9 @@ export const TUNE={
  stretch:{near:15,min:.27},                        // long ground is long for hunters too
  // Speeds marked x are shares of the player's running speed, ctx.speeds.run.
  runner:{
-  first:60,firstSpread:15,near:40,far:56,view:.85,resolve:2, // appearing
+  first:110,firstSpread:30,near:40,far:56,view:.85,resolve:2, // appearing
   stand:4,noticed:2.5,standMax:9,                            // standing, seen or not
-  speed:.8,turn:6,                                           // x, strand: a walk is .39, a run is 1
+  speed:.72,turn:6,                                           // x, strand: a walk is .39, a run is 1
   towerTurn:1.7,spiral:.5,spiralFrom:7,pace:1.6,paceTurn:.9, // tower: wide turns, never still
   pinned:.6,loopFor:1.2,loopTurn:2.4,
   lurch:1.3,lurchFor:.5,lurchRest:.4,                        // x, fen: averages .72

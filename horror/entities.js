@@ -8,15 +8,15 @@ const {sin,cos,hypot,atan2,PI,max,min,abs,exp,floor,random}=Math
 // Everything worth tuning. Seconds, metres, metres per second. Speeds are written
 // for a 3.9 m/s walk and a 7 m/s sprint; create() scales them to the real walker.
 export const TUNE={
- grace:45,
- waver:{wake:60,wakeNear:28,slow:2.5,fast:3.3,follow:.5,stand:2.4,near:5.5,ash:5,cool:.7,minSpawn:28,chase:35,tire:25,back:80,
-  reach:12,wind:1.6,accel:5,charge:9,grab:1.5,warning:3,chargeTime:7,     // dark: wind-up, then the charge
+ grace:60,
+ waver:{wake:100,wakeNear:28,slow:2.5,fast:3.3,follow:.5,stand:2.4,near:5.5,ash:5,cool:.7,minSpawn:28,chase:35,tire:25,back:80,
+  reach:12,wind:1.6,accel:5,charge:9,grab:1.5,warning:4.5,chargeTime:7,     // dark: wind-up, then the charge
   beamRange:14,hold:3,holdStep:.5,holdMax:4.5,point:1.1,lunge:.4,burst:1.6}, // light: stopped, then finished
- bathers:{enter:22,leave:25,visit:95,rest:70,arc:14,notice:1,warn:1,last:3.2,kill:6,recover:2,
+ bathers:{enter:22,leave:25,visit:170,rest:140,arc:14,notice:1,warn:1,last:6,kill:11,recover:2,
   every:.9,pace:.64,touch:1.7,gaze:12,close:1.6,wake:.7},
- usher:{first:75,gap:24,minGap:8,warn:3.3,touch:1.1,step:1.5,turnFrom:5,turnSin:.42,shrink:.85,
+ usher:{first:130,gap:24,minGap:8,warn:5,touch:1.1,step:1.5,turnFrom:5,turnSin:.42,shrink:.85,
   lost:.45,miss:2.6,idle:1,walk:1.6,accel:1.1,rush:5.5,keep:1.3,
-  patience:3,hunt:2.5,huntTime:14,life:45,rest:55,erased:100}
+  patience:3,hunt:2.5,huntTime:14,life:45,rest:120,erased:100}
 }
 
 const clamp=(x,a=0,b=1)=>max(a,min(x,b))

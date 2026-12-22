@@ -56,7 +56,7 @@ export function initHorror(ctx){
  // The base game's walker (footing.mjs): walk 1.88 m/s, sprint 4.85 m/s. Hunters tuned for the old 3.9/7 scale by speeds.k.
  ctx.speeds={walk:1.88,run:4.85,k:4.85/7}
  const stage={by:null,seen:0,restUntil:0}
- ctx.shared={hides:[],threat:0,safeUntil:45,
+ ctx.shared={hides:[],threat:0,safeUntil:60,
   claim(name,now){
    if(stage.by&&now-stage.seen>3){stage.by=null;stage.restUntil=now+50}
    if(stage.by===name){stage.seen=now;return true}
@@ -65,7 +65,7 @@ export function initHorror(ctx){
    if(stage.by||(now<stage.restUntil&&!rung))return false
    stage.by=name;stage.seen=now;return true
   },
-  release(name,now){if(stage.by===name){stage.by=null;stage.restUntil=now+50+Math.random()*40}},
+  release(name,now){if(stage.by===name){stage.by=null;stage.restUntil=now+90+Math.random()*60}},
   onStage:()=>stage.by}
  const live=[]
  let take=0
@@ -82,7 +82,7 @@ export function initHorror(ctx){
  },update(s){
   // After the first lighting the lamp fails and the errands begin: the island is dangerous again.
   if(ctx.shared.lampFailed)s={...s,won:false}
-  if(s.take!==take){take=s.take;ctx.shared.safeUntil=s.elapsed+45}
+  if(s.take!==take){take=s.take;ctx.shared.safeUntil=s.elapsed+60}
   ctx.shared.threat=Math.max(0,ctx.shared.threat-s.dt*.5)
   for(const m of live){
    if(m.off)continue

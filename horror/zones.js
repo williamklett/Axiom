@@ -10,15 +10,15 @@ const {sin,cos,hypot,atan2,PI,max,min,abs,floor}=Math,TAU=2*PI
 
 // Seconds, metres, metres per second, degrees where named so.
 export const TUNE={
- grace:45,settle:2.5,drain:2,          // quiet start of a take; time inside before a law bites; recovery rate
+ grace:60,settle:4,drain:2,          // quiet start of a take; time inside before a law bites; recovery rate
  moving:.5,                            // slower than this is resting (backing uphill is only .9)
  deaths:2,learned:30,                  // deaths that earn a clearer tell; seconds survived that end it for good
- head:{kill:4.5,back:100,stones:15,gap:3.3,tufts:150,rags:16},
- bowl:{kill:4,lanterns:34,gutter:2.6,relight:22,refuge:2.5},
- dune:{kill:4.5,below:.5,from:41,to:53,row:3.3,step:1.7,wind:4}, // a run is 4.85 m/s; the wind is added to it
+ head:{kill:8,back:100,stones:15,gap:3.3,tufts:150,rags:16},
+ bowl:{kill:8,lanterns:34,gutter:2.6,relight:22,refuge:2.5},
+ dune:{kill:8,below:.5,from:41,to:53,row:3.3,step:1.7,wind:4}, // a run is 4.85 m/s; the wind is added to it
  // The ground pulses every 3 s, not 4: the north knolls lie under the tower's law, which
  // kills after 3.6 s of rest, so a 4 s beat would have taught players to die there.
- knolls:{kill:3.5,hold:4,flip:.6,beat:3,wave:26,tufts:170},
+ knolls:{kill:7,hold:4,flip:.6,beat:3,wave:26,tufts:170},
  seam:{perMetre:8,tall:2.6,opacity:.55},
  veil:.88,tone:.05,low:.42
 }
