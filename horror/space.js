@@ -12,11 +12,12 @@ const TUNE={
  breath:{period:40,depth:.12},               // strength relaxes by up to depth
  approach:{outer:22,near:13,core:4.5,knee:.92,slow:.27,around:1.08},
  // Bearings are degrees from south (+z) turning toward east (+x), seen from the tower.
- // 112 to 128 is the widest wedge with no boulder or tree on the line.
- truth:{bearing:120,sway:8,clear:12,edge:38},
+ // The layout is seeded elsewhere, so create() picks the clearest wedge between
+ // lo and hi, nearest to prefer; each take sways it by up to sway.
+ truth:{prefer:120,lo:95,hi:200,sway:8,clear:12,edge:38},
  fen:{x:-9,z:7,soft:4.5,eastWest:.4,northSouth:1.12},
  shortcut:{x:-12,z:19,ax:-16,az:-18,half:8,fadeLong:4,core:1.3,edge:3.6,fast:1.25},
- lens:{wide:13,tight:7,lo:60,hi:84,ease:1.1,release:2.2},
+ lens:{wide:16,tight:7,lo:60,hi:84,ease:1.1,release:2.2},
  stakes:{count:7,from:6.5,to:21},
  pegs:{every:3,max:70,minGround:.3}
 }
@@ -67,7 +68,19 @@ export function create(ctx){
   const a=t*2*PI/TUNE.breath.period,h=TUNE.breath.depth/2
   b0=1-h+h*cos(a);b1=1-h+h*cos(a+2.1);b2=1-h+h*cos(a+4.2)
  }
- const bearing=take=>(R.bearing+R.sway*sin((take-1)*1.9))*DEG
+ const solid=(x,z)=>ground(x,z)<.3||ctx.blockers.some(([a,b,r])=>hypot(x-a,z-b)<r+.3)
+ function openWedge(){
+  let best=R.prefer,least=Infinity
+  for(let b=R.lo;b<=R.hi;b++){
+   let cost=abs(b-R.prefer)*.02
+   for(let d=-R.sway;d<=R.sway;d+=2)for(let r=4.2;r<=A.outer;r+=.4)
+    if(solid(tower.x+sin((b+d)*DEG)*r,tower.z+cos((b+d)*DEG)*r))cost++
+   if(cost<least){least=cost;best=b}
+  }
+  return best
+ }
+ const trueBearing=openWedge()
+ const bearing=take=>(trueBearing+R.sway*sin((take-1)*1.9))*DEG
 
  // Marks. Neither kind blocks movement.
  const clear=(x,z,pad)=>ground(x,z)>=TUNE.pegs.minGround&&
@@ -148,5 +161,5 @@ export function create(ctx){
   fov+=(want-fov)*(1-exp(-s.dt/(want===base?L.release:L.ease)))
   if(abs(fov-cam.fov)>.05){cam.fov=fov;cam.updateProjectionMatrix()}
  }
- return {update,pace}
+ return {update,pace,trueBearing}
 }

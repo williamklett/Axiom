@@ -6,13 +6,15 @@
 //   ground(x,z) -> y         terrain height; below ~0.04 is sea
 //   zone(x,z) -> 0|1|2       0 strand, 1 tower, 2 fen
 //   regions                  from laws.mjs
-//   player                   THREE.Vector3 at the player's feet (read only)
+//   player                   THREE.Vector3 at the player's feet. Read it freely; a module may set
+//                            x/z to move the player (pits, folds in space) but must say so in a comment
 //   torch                    THREE.SpotLight on the camera; torch.visible = on
 //   blockers                 [[x,z,r],...] solid circles
 //   tower                    {x,z,h} lighthouse base
 //   relays, door             objects with x,z
 //   say(text)                show a line of prompt text for 3 s
 //   record(text)             add a line to the Tab recordings
+//   lift(v)                  set the player's vertical speed (m/s); gravity then acts as usual
 //   kill(clue)               end the take; clue is shown and kept as a discovery
 //   burnMode                 true on the #burn level
 //
@@ -38,6 +40,7 @@ export function initHorror(ctx){
  //   safeUntil          elapsed time before which nothing may kill (set on each new take)
  ctx.shared={hides:[],threat:0,safeUntil:45}
  const live=[]
+ let take=0
  for(const [name,mod] of Object.entries({places,entities,chase,sea,anomalies,tape,space})){
   try{live.push({name,inst:mod.create(ctx)})}
   catch(e){console.warn('horror/'+name+' failed to start',e)}
@@ -49,6 +52,7 @@ export function initHorror(ctx){
   if(!warp||warp.off||!warp.inst.pace)return 1
   try{const k=warp.inst.pace(x,z,dx,dz);return k>.05&&k<4?k:1}catch(e){warp.off=true;return 1}
  },update(s){
+  if(s.take!==take){take=s.take;ctx.shared.safeUntil=s.elapsed+45}
   ctx.shared.threat=Math.max(0,ctx.shared.threat-s.dt*.5)
   for(const m of live){
    if(m.off)continue

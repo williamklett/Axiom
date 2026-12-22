@@ -112,7 +112,7 @@ terrain.setAttribute('color',new T.Float32BufferAttribute(colors,3));terrain.com
 const sand=new T.MeshPhongMaterial({map:soil,vertexColors:true,bumpMap:soil,bumpScale:.125,specular:0x797e7e,shininess:40})
 mesh(terrain,sand).receiveShadow=true
 // Sample actual bottom elevation for the changing width of the surf.
-const bed=new T.DataTexture(Float32Array.from({length:pts.count},(_,i)=>pts.getY(i)),249,249,T.RedFormat,T.FloatType)
+const bed=new T.DataTexture(Float32Array.from({length:pts.count},(_,i)=>pts.getY(i)),377,377,T.RedFormat,T.FloatType)
 bed.needsUpdate=true
 const sea=mesh(new T.PlaneGeometry(360,360,360,360).rotateX(-PI/2),new T.ShaderMaterial({
  uniforms:{...marineLight,time:wind,bed:{value:bed}},
@@ -135,7 +135,7 @@ const sea=mesh(new T.PlaneGeometry(360,360,360,360).rotateX(-PI/2),new T.ShaderM
   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
  }
  float bottom(vec2 point){
-  vec2 st=clamp(124.+point*2.,0.,247.99);
+  vec2 st=clamp(188.+point*2.,0.,375.99);
   ivec2 i=ivec2(st);
   vec2 f=fract(st);
   return mix(mix(texelFetch(bed,i,0).r,texelFetch(bed,i+ivec2(1,0),0).r,f.x),
@@ -355,7 +355,7 @@ for(const [p,w] of branches)for(let i=0;i<2;i++)twigs.push([p,w,w*(.47+.21*scatt
 // Contact shading baked into a single-channel terrain mask.
 const width=1024,shadeData=new Uint8Array(width*width).fill(255)
 function contact(x,z,r,strength){
- const u=(x/124+.5)*width,v=(.5-z/124)*width,R=r*width/124
+ const u=(x/188+.5)*width,v=(.5-z/188)*width,R=r*width/188
  for(let j=Math.floor(v-R);j<=v+R;j++)for(let i=Math.floor(u-R);i<=u+R;i++){
   const q=Math.max(0,1-((i-u)**2+(j-v)**2)/(R*R))
   const k=i+j*width
@@ -763,6 +763,7 @@ function burnFrame(dt){
 // Horror layer hook. Everything frightening lives in ./horror.
 const horror=initHorror({T,scene,cam,ground,zone,regions,player,torch,blockers,relays,door,say,record,burnMode,
  tower:{x:X,z:Z,h:H},
+ lift(v){vy=v},
  kill(clue){
   if(dead||top||ending)return
   if(burnMode)return burnDeath('taken')

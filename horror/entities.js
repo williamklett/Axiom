@@ -37,6 +37,13 @@ export function create(ctx){
   eye.lit=torch.visible&&depth>.1&&hypot(side,up)<depth*.25+.35
   return eye
  }
+ // Optional shared channel from horror/index.js: hiding places and a threat level.
+ const threat=k=>{const h=ctx.shared;if(h)h.threat=max(h.threat||0,clamp(k))}
+ function sheltered(){
+  const h=ctx.shared?.hides
+  if(h)for(let i=0;i<h.length;i++)if(hypot(h[i].x-player.x,h[i].z-player.z)<h[i].r)return true
+  return false
+ }
  const dry=(x,z)=>ground(x,z)>.04
  // True when a person could walk straight from the player to (x,z).
  function open(x,z){
@@ -63,16 +70,22 @@ export function create(ctx){
    const g=c.createGain(),p=c.createStereoPanner();g.gain.value=0
    if(type){const f=c.createBiquadFilter();f.type=type;f.frequency.value=freq;f.Q.value=q;src.connect(f).connect(g)}
    else src.connect(g)
-   g.connect(p).connect(master);return {g:g.gain,p:p.pan}
+   g.connect(p).connect(master);return {g:g.gain,p:p.pan,t:-1}
   }
   const osc=(type,freq)=>{const o=c.createOscillator();o.type=type;o.frequency.value=freq;o.start();return o}
   const knockO=osc('sine',120),thinO=osc('triangle',610),subO=osc('sine',46)
   au={c,master:master.gain,slap:voice(noise,'bandpass',850,1.1),surf:voice(noise,'lowpass',430,.4),
    hiss:voice(noise,'highpass',2600,.5),knock:voice(knockO),thin:voice(thinO),sub:voice(subO),
-   knockF:knockO.frequency,thinF:thinO.frequency}
+   on:false,at:-1,knockF:knockO.frequency,thinF:thinO.frequency}
  }
  addEventListener('keydown',wakeAudio);addEventListener('pointerdown',wakeAudio)
- const set=(n,val,pan=0)=>{if(au){const t=au.c.currentTime;au[n].g.setTargetAtTime(val,t,.09);au[n].p.setTargetAtTime(pan,t,.05)}}
+ // Ten updates a second is plenty, and keeps the browser's event lists short.
+ function set(n,val,pan=0){
+  if(!au)return false
+  const t=au.c.currentTime,o=au[n]
+  if(t<o.t+.1)return false
+  o.t=t;o.g.setTargetAtTime(val,t,.09);o.p.setTargetAtTime(pan,t,.05);return true
+ }
  function hit(n,val,pan,decay){
   if(!au)return
   const t=au.c.currentTime,g=au[n].g
@@ -84,8 +97,10 @@ export function create(ctx){
   if(!au)return
   // The second call is a dead man's switch: if frames stop (pause), so do we.
   const t=au.c.currentTime
+  if(on===au.on&&t<au.at+.1)return
+  au.on=on;au.at=t
   au.master.cancelScheduledValues(t)
-  au.master.setTargetAtTime(on?.55:0,t,.04);au.master.setTargetAtTime(0,t+.3,.06)
+  au.master.setTargetAtTime(on?.55:0,t,.04);au.master.setTargetAtTime(0,t+.4,.06)
  }
 
  // ======================================================== 1. THE WAVER
@@ -147,7 +162,7 @@ export function create(ctx){
    reset(){mode='gone';timer=erased=held=heat=hush=0;root.scale.set(1,1,1);root.visible=false;near=99;place(false)},
    hide(){root.visible=false;near=99},
    get near(){return near},get heat(){return heat},get mode(){return mode},get x(){return x},get z(){return z},
-   update(s,quiet){
+   update(s,quiet,hid){
     const dt=s.dt
     if(mode==='gone'){
      near=99;root.visible=false;set('hiss',0)
@@ -167,6 +182,7 @@ export function create(ctx){
      if(woke&&(chased+=dt)>W.chase+W.tire)chased=0
      if(woke&&chased<W.chase&&!lit&&!quiet&&near>W.stand){
       going=W.slow+(W.fast-W.slow)*clamp((clock-W.wake)/90)
+      if(v>1)going=min(going,v*.85) // walking away always works, even where space is stretched
       const k=going*dt/near,nx=x+(player.x-x)*k,nz=z+(player.z-z)*k
       if(dry(nx,nz)){x=nx;z=nz}else going=0
       for(let i=0;i<blockers.length;i++){
@@ -178,8 +194,8 @@ export function create(ctx){
      }
      // The harm. Nothing accumulates while it is held in the beam.
      hush-=dt
-     if(armed&&!lit&&near<W.near){
-      heat+=dt*(torch.visible?W.torchOn:1)
+     if(armed&&!lit&&!hid&&near<W.near){
+      heat+=dt*(torch.visible?W.torchOn:1);threat(.35+.65*heat/W.ash)
       if(said<1){said=1;if(hush<=0)ctx.say('Too warm. It burns brighter than I do.')}
       if(said<2&&heat>W.ash*.35){said=2;hush=20;ctx.say('My sleeves are ash. Back away, or light its face.')}
       if(heat>=W.ash){heat=0;ctx.kill('I let it stand near me. The light would have stopped it.');return}
@@ -313,9 +329,9 @@ export function create(ctx){
     }
     // The surf loses a layer per closed pair, and stops when nobody is looking.
     const fear=clamp((away-B.warn)/(B.kill-B.warn))
+    if(away>B.warn)threat(.3+.7*fear)
     set('surf',away>.6?0:.015+.1*awake/9,pan)
-    set('thin',away>B.warn?.012+.05*fear:0,pan)
-    if(au)au.thinF.setTargetAtTime(610+180*fear,au.c.currentTime,.2)
+    if(set('thin',away>B.warn?.012+.05*fear:0,pan))au.thinF.setTargetAtTime(610+180*fear,au.c.currentTime,.2)
     if(away>B.warn){const rate=1.1+1.5*fear,b=floor(s.elapsed*rate);if(b!==this.pulse){this.pulse=b;knock(58,.3+.25*fear,0)}}
    },
    pulse:0
@@ -361,7 +377,7 @@ export function create(ctx){
    hide(){on=false;fade=0;root.visible=false},
    get on(){return on},get x(){return x},get z(){return z},get warn(){return warn},get steps(){return steps},
    update(s,blocked){
-    const dt=s.dt,moving=v>1
+    const dt=s.dt,moving=v>.6
     if(!on){
      // Leaving: it folds down into its own hem.
      if(fade>0){fade=max(0,fade-dt*1.4);root.scale.set(1+.5*(1-fade),max(.02,fade),1+.5*(1-fade))}
@@ -413,6 +429,7 @@ export function create(ctx){
     arm.rotation.z+=((walking?-1.35:0)-arm.rotation.z)*k
     arm.rotation.y+=((steps>4?-1:0)-arm.rotation.y)*k // at the end the arm swings in to fold round you
     root.rotation.z=walking?.045*sin(s.elapsed*3.2):0
+    threat(.25+.75*clamp(1-d/16))
     set('sub',.05+.2*clamp(1-d/20),0)
    }
   }
@@ -435,7 +452,7 @@ export function create(ctx){
     return
    }
    if(hidden){hidden=false;for(const h of all)h.reset()}
-   clock+=s.dt;armed=clock>TUNE.grace&&!burnMode
+   clock+=s.dt;armed=clock>TUNE.grace&&!burnMode&&!(s.elapsed<ctx.shared?.safeUntil)
    setView(s)
    // Real motion, not key presses or gaze. Ignore teleports.
    const mx=player.x-px,mz=player.z-pz,k=ease(16,s.dt)
@@ -444,8 +461,10 @@ export function create(ctx){
    v=hypot(vx,vz)
    // One hunter at a time: the others hold back rather than overlap unfairly.
    bathers.update(s)
-   waver.update(s,bathers.on||usher.on)
-   if(!burnMode)usher.update(s,bathers.on||waver.near<16)
+   // Hiding works on the two that hunt. It cannot work on the Bathers: being seen is the point.
+   const hid=sheltered()
+   waver.update(s,bathers.on||usher.on||hid,hid)
+   if(!burnMode)usher.update(s,bathers.on||waver.near<16||hid)
   }
  }
  function setView(s){
