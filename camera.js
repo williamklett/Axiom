@@ -14,6 +14,7 @@ export function recorder(gl){
  const copy=new T.Scene()
  copy.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:frame.texture})))
  const uniforms={
+  dustTravel:{value:new T.Vector2()},loss:{value:0},drift:{value:new T.Vector3()},
   imprint:{value:imprint.texture},light:{value:0},ghost:{value:0},
   picture:{value:frame.texture},clock:{value:0},size:{value:new T.Vector2()},
   gain:{value:1},turn:{value:new T.Vector2()}
@@ -24,7 +25,9 @@ export function recorder(gl){
   fragmentShader:`
    varying vec2 tex;
    uniform sampler2D picture,imprint;
-   uniform float light,ghost;
+   uniform float light,ghost,loss;
+   uniform vec3 drift;
+   uniform vec2 dustTravel;
    uniform vec2 size,turn;
 
    uniform float gain,clock;
@@ -48,6 +51,25 @@ export function recorder(gl){
     vec2 v=tex-.5;
     float radial=dot(v,v);
     vec2 uv=.5+v*(.968+.058*radial);
+    // A piece of the image leaves its original position. The last
+    // intact patch contracts toward the center as the observer is erased.
+    float debris=0.;
+    float shed=0.;
+    vec2 offset=vec2(0.);
+    if(loss>.012){
+     vec2 flow=drift.xy+v*drift.z+vec2(0.,.12);
+     float edge=smoothstep(.02,.41,radial);
+     float exposed=loss*(edge+.72*loss);
+     vec2 cell=tex*size/2.6;
+     float seed=hash(floor(cell));
+     float pore=hash(floor(cell*.18));
+     shed=smoothstep(.55,1.04,exposed+.43*seed+.19*pore);
+     float life=fract(clock*.49+pore*1.7);
+     offset=flow*life*(.035+.15*loss)*(.26+.74*seed);
+     uv=clamp(uv-offset*shed,.002,.998);
+     vec2 dust=floor((tex-dustTravel)*size/1.65);
+     debris=smoothstep(.978,1.,hash(dust))*exposed;
+    }
     vec2 pix=1./size;
     vec2 local=uv*vec2(size.x/size.y,1.);
     vec3 drop=bead(local*8.4+1.17,clock);
@@ -78,6 +100,8 @@ export function recorder(gl){
      float burn=smoothstep(.09,.86,dot(held,vec3(.26,.62,.12)));
      c+=ghost*(vec3(.115,.062,.12)-burn*vec3(.19,.26,.12));
     }
+    c*=1.-.64*shed;
+    c+=vec3(.72,.83,.87)*debris;
     float grain=hash(floor(tex*size)+floor(clock*24.));
     c+=(grain-.5)*(.056-.031*min(1.,c.g));
     gl_FragColor=vec4(c,1.);
@@ -85,7 +109,9 @@ export function recorder(gl){
  scene.add(new T.Mesh(new T.PlaneGeometry(2,2),mat))
 
  let lastYaw=0,lastPitch=0
- return function render(world,cam,now,dt,pulse){
+ return function render(world,cam,now,dt,pulse,loss,drift,reduced){
+  uniforms.loss.value=reduced?0:loss
+  uniforms.drift.value.copy(drift)
   uniforms.light.value=pulse.light
   uniforms.ghost.value=pulse.ghost
   const size=gl.getDrawingBufferSize(uniforms.size.value)
@@ -93,6 +119,9 @@ export function recorder(gl){
   const {x:pitch,y:yaw}=cam.rotation
   uniforms.turn.value.set((yaw-lastYaw)*.14,(lastPitch-pitch)*.19)
   lastYaw=yaw;lastPitch=pitch
+  const delta=now-uniforms.clock.value
+  uniforms.dustTravel.value.x+=drift.x*delta*.042
+  uniforms.dustTravel.value.y+=(drift.y+.12)*delta*.042
   uniforms.clock.value=now
   const sky=Math.max(0,Math.cos(yaw))*Math.min(1,Math.max(0,.55+pitch*1.65))
   uniforms.gain.value+=(1.49-.53*sky-uniforms.gain.value)*(1-Math.exp(-dt*3))

@@ -106,3 +106,52 @@ test('disabling flashes clears the imprint and delays the next burst',()=>{
   assert.equal(e.light,0)
  }
 })
+
+import * as T from 'three'
+import {succession} from './succession.mjs'
+test('new growth follows island time even when a patch is out of view',()=>{
+ const scene=new T.Scene(),flora=succession(6,-16)
+ flora.plant(scene,[[0,0],[40,40]],[],()=>1)
+ const mesh=scene.getObjectByName('Corollas')
+ const shader={uniforms:{},vertexShader:'#include <begin_vertex>',fragmentShader:'#include <color_fragment>'}
+ mesh.material.onBeforeCompile(shader)
+ const bud=mesh.geometry.attributes.bud,open=mesh.geometry.attributes.position
+ assert.equal(bud.count,open.count)
+ assert.ok(bud.array.every(Number.isFinite)&&open.array.every(Number.isFinite))
+ const eye=new T.Vector3()
+ flora.update(1,eye)
+ assert.equal(mesh.count,1)
+ const original=mesh.instanceMatrix.array.slice(0,16)
+ flora.update(42,eye.set(40,0,40))
+ assert.notDeepEqual(mesh.instanceMatrix.array.slice(0,16),original)
+ flora.update(77,eye.set(0,0,0))
+ assert.deepEqual(mesh.instanceMatrix.array.slice(0,16),original)
+ flora.update(90,eye)
+ assert.equal(shader.uniforms.season.value,90)
+})
+
+import {selection,size,period,dissipation} from './selection.mjs'
+test('selection favors taller descendants on high ground and retains local tracks',()=>{
+ const low=selection(()=>.6),high=selection(()=>4),trail=selection(()=>4)
+ const away={x:-39,z:-39}
+ assert.deepEqual(low.population,high.population)
+ const heights=s=>s.population.filter((v,i)=>i%4===2).reduce((a,b)=>a+b)/size**2
+ for(let n=1;n<=14;n++){
+  const before=high.population.slice()
+  high.advance(n*period,away)
+  low.advance(n*period,away)
+  trail.advance(n*period,{x:1,z:1})
+  assert.deepEqual(high.past,before)
+ }
+ assert.ok(heights(high)>heights(low)+40)
+ const stem=4*(size*24+24)+2
+ assert.ok(trail.population[stem]<high.population[stem])
+ assert.equal(trail.population[0],high.population[0])
+})
+test('turnover leaves a stable center until hostile laws dissolve the observer',()=>{
+ const ambient=dissipation(0,1,0,3)
+ assert.ok(ambient<=.32)
+ const lost=dissipation(ambient,.3,1,2)
+ assert.ok(lost>.98)
+ assert.ok(dissipation(lost,0,0,2)<.01)
+})

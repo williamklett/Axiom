@@ -2,12 +2,13 @@ import * as T from 'three'
 
 // Sea fans are lattices of tapered branches. Build one indexed mesh per
 // colony, including the bridges between neighboring radials.
-export function seaFans(scene,ground,tower,contact){
+export function seaFans(scene,ground,tower,contact,flora){
  let seed=93856
  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
  const {sin,cos,PI}=Math
  const vector=(...xyz)=>new T.Vector3(...xyz)
  const skeleton=new T.MeshPhongMaterial({vertexColors:true,shininess:30,specular:0x7f5044,side:T.DoubleSide})
+ const depth=flora.tint(skeleton,'fan')
  function colony(x,y,z,size,turn,lean,tilt,adult=true){
   const positions=[],colors=[],indices=[]
   const ring=5
@@ -66,6 +67,7 @@ export function seaFans(scene,ground,tower,contact){
   g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   g.setIndex(indices);g.computeVertexNormals()
   const o=new T.Mesh(g,skeleton)
+  o.customDepthMaterial=depth
   o.position.set(x,y,z);o.scale.setScalar(size);o.rotation.set(tilt,turn,lean,'YXZ')
   o.castShadow=o.receiveShadow=true;scene.add(o)
  }

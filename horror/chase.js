@@ -2,10 +2,10 @@
 //   THE RUNNER  stands far off, then runs. Faster than a walk, slower than a run.
 //               It obeys the ground it is on: it cannot stop in the tower, and
 //               in the fen it only lurches while you move.
-//   THE MIRROR  a lone figure, very far away, now and then, copying you exactly.
-//               Look away and it was never there. About one time in six it stops
-//               copying you and comes. It can still only do what you do, so
-//               stand still, face it, torch off, and it has to stop too.
+//   THE MIRROR  a far, dark, featureless figure that now and then glides along the
+//               horizon, keeping pace with you. It never steps and never comes
+//               near. Look away and it was never there. (TUNE.mirror.sprint, off,
+//               lets about one in six stop copying you and come.)
 // Looks live in buildRunner and buildMirror only; everything else is behaviour.
 const {sin,cos,hypot,atan2,PI,max,min,abs,exp,random}=Math
 
@@ -16,25 +16,28 @@ export const TUNE={
  touch:1.1,           // contact distance
  othersBusy:.35,      // the Runner holds back while another module's threat is above this
  edge:72,             // farthest from the centre either may stand: beyond are only sea stacks
- player:{walk:3.9,run:7,moving:1},      // from island.js and laws.mjs
+ player:{walk:1.88,run:4.85,moving:1},      // from footing.mjs and laws.mjs
  body:{radius:.3,shore:.3,detour:.55,recall:2.5,swerve:1.25}, // steering, and the lowest ground it treads
  stretch:{near:15,min:.27},                        // long ground is long for hunters too
  runner:{
   first:60,firstSpread:15,near:40,far:56,view:.85,resolve:2, // appearing
   stand:4,noticed:2.5,standMax:9,                            // standing, seen or not
-  speed:5.6,turn:6,                                          // strand
+  speed:3.9,turn:6,                                          // strand
   towerTurn:1.7,spiral:.5,spiralFrom:7,pace:1.6,paceTurn:.9, // tower: wide turns, never still
   pinned:.6,loopFor:1.2,loopTurn:2.4,
-  lurch:9,lurchFor:.5,lurchRest:.4,                          // fen: averages 5
+  lurch:6.3,lurchFor:.5,lurchRest:.4,                        // fen: averages 3.5
   tire:14,tireNear:15,gaining:.5,huntMax:45,                 // giving up
   lose:3,search:1.2,                                         // hiding
   slump:2.5,fade:3,back:1.8,cool:40,coolSpread:30,
-  gait:[.95,.95,2],hear:48,breath:6},                        // two quick steps and a gap
+  gait:[.7,.7,1.45],hear:48,breath:6},                        // two quick steps and a gap
  mirror:{
   enabled:true,
   first:120,firstSpread:60,every:90,everySpread:150,         // seconds between glimpses
+  sprint:false,                                              // the rare attack; everything from chance to backMax belongs to it
+  light:true,                                                // a pinprick when your torch is on
+  glide:2.2,settleY:1.5,                                     // how loosely it follows you, and the ground
   near:55,far:80,viewFrom:.12,viewTo:.6,low:.6,              // where it may stand; the highest spot found wins
-  min:8,max:20,fade:.3,tooClose:35,away:1.5,cone:.68,        // how a glimpse ends
+  min:8,max:20,fade:.3,away:1.5,cone:.68,        // how a glimpse ends
   chance:1/6,notBefore:3,calm:.3,settle:3,                   // when it may stop copying; counted per session
   tell:2,tellMax:10,speed:10.5,turn:5,soonest:6,sprintMax:20,// the tell, then the sprint; soonest: tell to contact
   hear:15,stride:1.55,                                       // silent until this close
@@ -67,14 +70,13 @@ function buildRunner(T){
  g.userData.legs=[limb(T,g,dark,-.1,1.04,1.04,.075,.04),limb(T,g,dark,.1,1.04,1.04,.075,.04)]
  return g
 }
-function buildMirror(T){ // 1.72 m tall, eyes near the player's 1.61
- const g=new T.Group(),coat=new T.MeshLambertMaterial({color:0x0d1010}),skin=new T.MeshLambertMaterial({color:0x1b1a19})
- const chest=new T.Mesh(new T.CylinderGeometry(.17,.29,.85,10).translate(0,1.05,0),coat)
- chest.scale.z=.7;g.add(chest)
- const hood=new T.Mesh(new T.SphereGeometry(.14,12,9),coat);hood.position.y=1.58;g.add(hood)
- const face=new T.Mesh(new T.SphereGeometry(.1,10,8),skin);face.position.set(0,1.57,.055);g.add(face)
- g.userData.arms=[limb(T,g,coat,-.23,1.42,.66,.055,.04),limb(T,g,coat,.23,1.42,.66,.055,.04)]
- g.userData.legs=[limb(T,g,coat,-.1,.72,.72,.075,.055),limb(T,g,coat,.1,.72,.72,.075,.055)]
+function buildMirror(T){ // 1.72 m; one flat dark shape, read only as an outline
+ const g=new T.Group(),dark=new T.MeshLambertMaterial({color:0x07090a})
+ const trunk=new T.Mesh(new T.CylinderGeometry(.19,.25,.86,10).translate(0,1.03,0),dark)
+ trunk.scale.z=.62;g.add(trunk)
+ const head=new T.Mesh(new T.SphereGeometry(.125,12,9),dark);head.scale.y=1.2;head.position.y=1.57;g.add(head)
+ g.userData.arms=[limb(T,g,dark,-.24,1.42,.7,.05,.035),limb(T,g,dark,.24,1.42,.7,.05,.035)]
+ g.userData.legs=[limb(T,g,dark,-.095,.72,.72,.085,.055),limb(T,g,dark,.095,.72,.72,.085,.055)]
  const lamp=new T.Mesh(new T.SphereGeometry(.09,10,8),new T.MeshBasicMaterial({color:0xfff0cc,fog:false}))
  lamp.position.set(0,1.27,.17);lamp.visible=false;g.add(lamp);g.userData.lamp=lamp
  return g
@@ -132,14 +134,7 @@ export function create(ctx){
  const {T,scene,ground,zone,player,torch,blockers}=ctx
  const sound=createSound()
  let take=null,t0=0,t=0,armed=false,done=false // t: seconds into this take
- let sy=0,cy=1,now=0,k=1
-
- // Shift tells a run on long ground from a walk on ordinary ground.
- let shift=false
- const isShift=e=>e.code==='ShiftLeft'||e.code==='ShiftRight'
- globalThis.addEventListener?.('keydown',e=>{if(isShift(e))shift=true})
- globalThis.addEventListener?.('keyup',e=>{if(isShift(e))shift=false})
- globalThis.addEventListener?.('blur',()=>{shift=false})
+ let sy=0,cy=1,now=0,px=0,pz=0,mx=0,mz=0,k=1  // mx,mz: the player's movement this frame
 
  // ---- shared senses
  const dist=h=>hypot(h.x-player.x,h.z-player.z)
@@ -174,7 +169,7 @@ export function create(ctx){
  const release=name=>ctx.shared?.release?.(name,now)
  // Can the player see a standing figure at (x,z) over the hills?
  function clearView(x,z){
-  const n=TUNE.sight.samples,a=player.y+1.61,b=ground(x,z)+1.2
+  const n=TUNE.sight.samples,a=ground(player.x,player.z)+1.61,b=ground(x,z)+1.2
   for(let i=1;i<n;i++){const q=i/n;if(ground(player.x+(x-player.x)*q,player.z+(z-player.z)*q)>a+(b-a)*q)return false}
   return true
  }
@@ -313,8 +308,9 @@ export function create(ctx){
  }
 
  // ================================================== 2. THE MIRROR
- // cx,cz,nx,nz: the line halfway between you and it, fixed when it appears.
- const mir=Object.assign(M.enabled?body(buildMirror(T)):{},{mode:'gone',timer:0,age:0,life:0,away:0,cx:0,cz:0,nx:0,nz:0,
+ // nx,nz: across the line halfway between you and it, fixed when it appears.
+ // tx,tz: where your exact reflection is; the figure drifts after it.
+ const mir=Object.assign(M.enabled?body(buildMirror(T)):{},{mode:'gone',timer:0,age:0,life:0,away:0,tx:0,tz:0,y:0,nx:0,nz:0,
   since:0,moving:0,lost:0,held:0,lx:0,lz:0,road:0,turns:false,sightings:0})
  function mirrorReset(){mir.mode='gone';mir.timer=M.first+random()*M.firstSpread;mir.group.visible=false}
  function mirrorGone(){mir.mode='gone';mir.timer=t+M.every+random()*M.everySpread;mir.group.visible=false;release('mirror')}
@@ -325,23 +321,31 @@ export function create(ctx){
   let best=-1
   for(let i=0;i<20;i++){
    const off=(M.viewFrom+random()*(M.viewTo-M.viewFrom))*(random()<.5?-1:1)
-   const a=atan2(-sy,-cy)+off,r=M.near+random()*(M.far-M.near),x=player.x+sin(a)*r,z=player.z+cos(a)*r
+   const a=atan2(-sy,-cy)+off,r=M.near+2+random()*(M.far-M.near-4),x=player.x+sin(a)*r,z=player.z+cos(a)*r
    if(hypot(x,z)>TUNE.edge||ground(x,z)<max(M.low,best)||!open(x,z)||!clearView(x,z))continue
    best=ground(x,z);mir.x=x;mir.z=z
   }
   if(best<0||hidden(mir,TUNE.sight.solid))return false
   const d=dist(mir)
-  mir.cx=(mir.x+player.x)/2;mir.cz=(mir.z+player.z)/2;mir.nx=(mir.x-player.x)/d;mir.nz=(mir.z-player.z)/d
+  mir.tx=mir.x;mir.tz=mir.z;mir.y=best;mir.nx=(mir.x-player.x)/d;mir.nz=(mir.z-player.z)/d
   mir.mode='copy';mir.age=mir.away=mir.alpha=mir.since=mir.moving=mir.lost=mir.held=mir.road=mir.detour=0
   mir.life=M.min+random()*(M.max-M.min)
-  mir.sightings++;mir.turns=mir.sightings>=M.notBefore&&random()<M.chance
+  mir.face=toPlayer(mir);mir.sightings++;mir.turns=M.sprint&&mir.sightings>=M.notBefore&&random()<M.chance
   return true
  }
- function reflect(yaw){
-  const q=2*((player.x-mir.cx)*mir.nx+(player.z-mir.cz)*mir.nz)
-  mir.x=player.x-q*mir.nx;mir.z=player.z-q*mir.nz
+ // Rule 1: it keeps pace with you in reflection, sliding, and always far off:
+ // walk at it and it recedes, walk away and it follows no closer.
+ function glide(yaw,dt){
+  const m=2*(mx*mir.nx+mz*mir.nz)
+  mir.tx+=mx-m*mir.nx;mir.tz+=mz-m*mir.nz
+  let dx=mir.tx-player.x,dz=mir.tz-player.z,d=hypot(dx,dz),r=clamp(d,M.near+1,M.far-1)/d
+  mir.tx=player.x+dx*r;mir.tz=player.z+dz*r
+  const q=ease(M.glide,dt)
+  mir.x+=(mir.tx-mir.x)*q;mir.z+=(mir.tz-mir.z)*q
+  dx=mir.x-player.x;dz=mir.z-player.z;d=hypot(dx,dz);r=clamp(d,M.near,M.far)/d
+  mir.x=player.x+dx*r;mir.z=player.z+dz*r
   const fx=-sin(yaw),fz=-cos(yaw),f=2*(fx*mir.nx+fz*mir.nz)
-  mir.face=atan2(fx-f*mir.nx,fz-f*mir.nz)
+  mir.face+=wrap(atan2(fx-f*mir.nx,fz-f*mir.nz)-mir.face)*q
  }
  function mirrorUpdate(s){
   const dt=s.dt,calm=(ctx.shared?.threat||0)<=M.calm
@@ -357,14 +361,11 @@ export function create(ctx){
    mir.away=looking?0:mir.away+dt
    mir.alpha=min(1,mir.alpha+dt/M.fade)
    if(mir.mode==='copy'){
-    // Rule 1: it does exactly what you do, across the line, light included.
-    const ox=mir.x,oz=mir.z
-    reflect(s.yaw);mir.phase+=min(.5,hypot(mir.x-ox,mir.z-oz))*2.65
-    stride=clamp(s.speed/P.walk)*.6;if(lamp)lamp.visible=torch.visible
-    // Rule 2: a glimpse. Out of time, unwatched, too close, or in the sea: gone.
-    if(mir.age>mir.life||mir.away>M.away||dist(mir)<M.tooClose||ground(mir.x,mir.z)<.04)vanish()
+    glide(s.yaw,dt);if(lamp)lamp.visible=M.light&&torch.visible
+    // Rule 2: a glimpse. Out of time, unwatched, or out of land: gone.
+    if(mir.age>mir.life||mir.away>M.away||ground(mir.x,mir.z)<.04||hypot(mir.x,mir.z)>TUNE.edge)vanish()
     // Rule 3: rarely, it stops copying. It does so only while you are moving and watching.
-    else if(mir.turns&&mir.age>M.settle&&moving&&looking&&calm&&dist(mir)<=M.far&&open(mir.x,mir.z)&&claim('mirror')){
+    else if(mir.turns&&mir.age>M.settle&&moving&&looking&&calm&&open(mir.x,mir.z)&&claim('mirror')){
      mir.mode='tell';mir.since=0;mir.moving=0;mir.face=toPlayer(mir)
     }
    }else{
@@ -410,6 +411,9 @@ export function create(ctx){
    if(!mir.alpha)return mirrorGone()
   }
   draw(mir,dt,stride,mir.alpha)
+  // Height drifts too, so rough ground never makes it bob.
+  const y=max(0,ground(mir.x,mir.z));mir.y=clamp(mir.y+(y-mir.y)*ease(M.settleY,dt),y-.4,y+.4)
+  if(mir.mode==='copy'||mir.mode==='fade')mir.group.position.y=mir.y
  }
 
  return {
@@ -417,7 +421,7 @@ export function create(ctx){
   update(s){
    now=s.elapsed
    if(s.take!==take){
-    take=s.take;t0=now;done=false;k=1
+    take=s.take;t0=now;done=false;k=1;px=player.x;pz=player.z
     runnerReset();if(M.enabled)mirrorReset()
    }
    t=now-t0
@@ -426,13 +430,16 @@ export function create(ctx){
    if(!live){
     release('runner');release('mirror')
     if(s.top||s.won){if(run.mode!=='gone')runnerGone();if(mir.mode!=='gone')mirrorGone()}
-    return
+    px=player.x;pz=player.z;return
    }
    if(done||!(s.dt>0))return
    armed=t>=TUNE.grace&&!(now<ctx.shared?.safeUntil)
    sy=sin(s.yaw);cy=cos(s.yaw)
-   // Where space.js has made your ground long, a close hunter's ground is long too.
-   k+=((s.speed>P.moving?clamp(s.speed/(shift?P.run:P.walk),TUNE.stretch.min,1):1)-k)*ease(6,s.dt)
+   mx=player.x-px;mz=player.z-pz;px=player.x;pz=player.z
+   if(hypot(mx,mz)>1.5)mx=mz=0 // moved by a respawn or a pit, not by walking
+   // Where space.js has made your ground long, a close hunter's ground is long
+   // too: compare the ground covered with the speed your legs were making.
+   k+=((s.speed>P.moving?clamp(hypot(mx,mz)/(s.speed*s.dt),TUNE.stretch.min,1):1)-k)*ease(6,s.dt)
    runnerUpdate(s);if(M.enabled)mirrorUpdate(s)
   }
  }

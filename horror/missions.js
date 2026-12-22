@@ -52,7 +52,7 @@ const CSS=`
  radial-gradient(ellipse 13% 19% at 72% 40%,#cfe4ff24,#9db8ff10 60%,#0000)}
 #errand-tape{display:grid;place-content:center;gap:1.1em;padding:0 8vw;background:#040606c4;transition:opacity 1.4s;letter-spacing:.06em}
 #errand-tape p{margin:0;opacity:0;transition:opacity 1.2s}
-#errand-end{display:grid;place-content:center;background:#000;transition:opacity 5s;white-space:pre-line;line-height:2;letter-spacing:.08em}
+#errand-end{display:grid;place-content:center;background:#000;transition:opacity 5s;white-space:pre;line-height:2;letter-spacing:.08em}
 body.clean :is(#errands,#errand-prompt),body:has(dialog[open]) :is(#errands,#errand-prompt,#errand-tape,#errand-end){display:none}`
 
 // ---------------------------------------------------------------- places
@@ -332,7 +332,7 @@ export function create(ctx){
   const time=s.elapsed,first=!(best>0&&best<=time)
   if(first)try{localStorage.setItem('axiom.best',time.toFixed(1))}catch{}
   put(card,'The lamp holds.\nNobody is at the door.\nThe camera is at the tideline, still recording.\n\n'+
-   'TAPE  '+two(s.take)+'     TIME  '+clock(time)+(first?'     BEST':'     BEST  '+clock(best))+
+   'TAPE  '+two(s.take)+'     TIME  '+clock(time)+(first?'     BEST YET':'     BEST  '+clock(best))+
    '\nERRANDS  '+count()+' / 4     DEATHS  '+deaths+'\n\nEnter to continue walking')
   fade(card,'1');sound.fail()
  }
@@ -358,7 +358,7 @@ export function create(ctx){
    lowered?'Lowering  /  '+Math.ceil(TUNE.lower-lowered)+' s':a?a.text:''
   put(prompt,text)
   // The base prompt offers its own E at the door. Hide only that, never its notices.
-  const hide=!!text&&basePrompt?.textContent.startsWith('E  /')
+  const hide=!!(text||playing)&&basePrompt?.textContent.startsWith('E  /')
   if(hide!==covered){covered=hide;document.body.classList.toggle('errand-e',hide)}
  }
 

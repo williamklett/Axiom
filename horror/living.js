@@ -1,8 +1,9 @@
-// The island is alive. Four systems, each with one rule you can learn.
+// The island is alive. Five systems, each with one rule you can learn.
 //   1. THE LIGHTHOUSE  grows, but only while you are not looking at it.
 //   2. TREES           lean over anyone who turns their back. Look, and they hold still.
 //   3. PITS            come up somewhere else. One a take does not: its walls return no footsteps.
 //   4. POCKETS         a few metres where one law of physics is different. The rain shows it first.
+//   5. SHIFTING GROUND  patches of the outer island that turn to a river of sand and close a route.
 // Only a tree or the deep pit can kill, never before ctx.shared.safeUntil.
 // On the #burn level this module does nothing at all.
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -18,11 +19,14 @@ export const TUNE={
   near:7,far:9,patience:[3,6],step:4,every:.8,max:36,turn:35,bend:1.7, // step, max, turn in degrees
   reach:2.2,warn:3.2,movers:2,moveAt:[50,170],moveFrom:30,moveBy:[3,7]},
  pits:{count:6,r:[.85,1.45],trip:.8,hop:.35,gap:14,reachX:40,reachZ:48,line:2.2,spawn:6,relay:6,door:6,
-  fall:.6,dark:.3,deep:.95,rise:.7,toss:3,drop:-9,hear:9,echo:1.2,stride:2.37},
- pockets:{light:{g:5,fall:2},slide:.8,sea:.3,drift:[2,4.5],drops:170,pebbles:7,see:16,
+  fall:.6,dark:.3,deep:.95,rise:.7,toss:3,drop:-9,hear:9,echo:1.2,
+  bowl:{x:36,z:44,r:1.8,within:9,hear:13,eyes:2.5,nerve:1.1}},         // the one in the crater: larger, and occupied
+ pockets:{light:{g:3.6,fall:1.8},slide:.8,sea:.3,drift:[2,4.5],drops:170,pebbles:7,see:16,
   // rain: how much of the island's own rain is left while you stand inside
   list:[{kind:'light',x:-13,z:13,r:5,rain:.12},{kind:'heavy',x:12,z:12,r:4.5,rain:1},{kind:'still',x:-17,z:-14,r:5.5,rain:0},
    {kind:'slide',x:22,z:32,r:6,rain:.12},{kind:'reverse',x:17,z:-22,r:5,rain:.25}]},
+ shifting:{count:5,r:[4.2,6.8],from:35,to:56,apart:26,warn:4.6,active:[40,90],calm:[120,240],first:[60,200],settle:6,
+  atOnce:2,carry:2.6,hurry:3,hear:16,rise:.34}, // hurry: calm runs out this much faster while something hunts you
  prints:{keep:18,every:.72,pace:.24,fade:2.6,rest:1.4},
  // Things placed after us: the drowned and the coral of island.js, anomalies.js anchors, the tide pool. [x,z,r]
  keepOff:[[-17,6,1.6],[-21,-2,1.6],[16,3,1.2],[9.2,-10,1.4],[7.4,6,1],[14,1.4,1.5],[18,3.8,1.5],[22,-9,1.5],[31,13,1.5],
@@ -57,11 +61,45 @@ export function create(ctx){
  function reshade(dt){shade-=dt;if(stale&&shade<=0&&caster){stale=false;shade=TUNE.shadow;caster.shadow.needsUpdate=true}}
 
  // ---------- Where there is room ----------
- // Boulders under .55 m are not in ctx.blockers, so read them off the merged rock mesh.
+ // Most boulders are not in ctx.blockers, so read them off the merged rock mesh.
+ // ground() is the ideal surface; what is drawn and walked on is its half-metre triangles, plus the rocks.
+ const grid=sandMesh?.geometry.attributes.position,side=grid?sqrt(grid.count):0,tone=sandMesh?.geometry.attributes.color
+ const half=grid?-grid.getX(0):0,per=grid?(side-1)/(2*half):0,gridded=per>0&&side%1===0
+ function land(x,z){
+  if(!gridded)return ground(x,z)
+  const a=(x+half)*per,b=(z+half)*per,i=floor(a),j=floor(b)
+  if(i<0||j<0||i>=side-1||j>=side-1)return ground(x,z)
+  const u=a-i,v=b-j,k=j*side+i
+  return u+v<=1?grid.getY(k)*(1-u-v)+grid.getY(k+1)*u+grid.getY(k+side)*v
+   :grid.getY(k+side+1)*(u+v-1)+grid.getY(k+1)*(1-v)+grid.getY(k+side)*(1-u)
+ }
+ function tint3(x,z){                                   // the terrain's own vertex colour
+  const i=floor((x+half)*per+.5),j=floor((z+half)*per+.5)
+  if(!gridded||!tone||i<0||j<0||i>=side||j>=side){const k=clamp(ground(x,z)*.62,.34,1)*.88;return [k*.84,k*.86,k*.8]}
+  const k=j*side+i;return [tone.getX(k),tone.getY(k),tone.getZ(k)]
+ }
+ const slabs=new Map(),slab=(x,z)=>floor(x)*256+floor(z)
+ function floorAt(x,z){                                 // what the player's feet rest on
+  let y=land(x,z);const list=slabs.get(slab(x,z))
+  if(list){
+   const p=rockMesh.geometry.attributes.position.array
+   for(const i of list){
+    const a=p[i],b=p[i+2],u=p[i+3]-a,v=p[i+5]-b,s=p[i+6]-a,t=p[i+8]-b,det=u*t-v*s
+    const l=((x-a)*t-(z-b)*s)/det,m=((z-b)*u-(x-a)*v)/det
+    if(l>=0&&m>=0&&l+m<=1)y=max(y,p[i+1]+l*(p[i+4]-p[i+1])+m*(p[i+7]-p[i+1]))
+   }
+  }
+  return y
+ }
  const stony=new Set(),cell=(x,z)=>floor(x*2+400)*1000+floor(z*2+400)
  if(rockMesh){
   const p=rockMesh.geometry.attributes.position.array
   for(let i=0;i<p.length;i+=3)if(p[i+1]>ground(p[i],p[i+2])+.13)stony.add(cell(p[i],p[i+2]))
+  for(let i=0;i<p.length;i+=9){                         // upward faces, by the metre square they cover
+   if((p[i+3]-p[i])*(p[i+8]-p[i+2])-(p[i+5]-p[i+2])*(p[i+6]-p[i])>=-1e-8||max(p[i+1],p[i+4],p[i+7])<ground(p[i],p[i+2])+.02)continue
+   const x0=floor(min(p[i],p[i+3],p[i+6])),x1=floor(max(p[i],p[i+3],p[i+6])),z0=floor(min(p[i+2],p[i+5],p[i+8])),z1=floor(max(p[i+2],p[i+5],p[i+8]))
+   for(let a=x0;a<=x1;a++)for(let b=z0;b<=z1;b++){const k=a*256+b;if(!slabs.has(k))slabs.set(k,[]);slabs.get(k).push(i)}
+  }
  }
  function segment(x,z,a,b){                             // distance from (x,z) to the line a-b
   const dx=b.x-a.x,dz=b.z-a.z,k=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz))
@@ -122,8 +160,14 @@ export function create(ctx){
   send.connect(delay);delay.connect(filter('bandpass',260,2.2,pitPan));delay.connect(gain(.45,delay))
   const wind=gain(0,master),windF=filter('lowpass',300,1,wind),noise=c.createBufferSource()
   noise.buffer=buf;noise.loop=true;noise.connect(windF);noise.start()
+  // Something large breathing at the bottom of a hole, and sand grinding on sand.
+  const lungPan=c.createStereoPanner();lungPan.connect(master);const lung=gain(0,lungPan),throatF=filter('bandpass',240,1.6,lung);noise.connect(throatF)
+  const millPan=c.createStereoPanner();millPan.connect(master);const mill=gain(0,millPan),gate=gain(.6,mill)
+  noise.connect(filter('lowpass',130,3,gate));const grit=gain(.22,gate);noise.connect(filter('bandpass',780,.9,grit))
+  const turn=c.createOscillator();turn.frequency.value=5.3;turn.connect(gain(.32,gate.gain));turn.start()
   au={c,buf,master:master.gain,creak:creak.gain,creakPan:creakPan.pan,saw:saw.frequency,body:body.frequency,send,pitPan:pitPan.pan,
-   step:filter('lowpass',420,.8,master),wind:wind.gain,windF:windF.frequency,at:-1,on:null}
+   step:filter('lowpass',420,.8,master),wind:wind.gain,windF:windF.frequency,
+   lung:lung.gain,lungF:throatF.frequency,lungPan:lungPan.pan,mill:mill.gain,millPan:millPan.pan,quiet:0,at:-1,on:null}
  }
  addEventListener('keydown',wake);addEventListener('pointerdown',wake)
  function loud(on){
@@ -146,6 +190,8 @@ export function create(ctx){
   au.pitPan.setTargetAtTime(side,t,.02);au.send.gain.setValueAtTime(echo,t)
   n.connect(g);g.connect(au.step);g.connect(au.send);n.start(t,random()*1.7,.14)
  }
+ function breathe(level,rising,side){if(au){const t=au.c.currentTime;au.lung.setTargetAtTime(level,t,.15);au.lungF.setTargetAtTime(rising?330:190,t,.3);au.lungPan.setTargetAtTime(side,t,.1)}}
+ function grind(level,side){if(au){const t=au.c.currentTime;au.mill.setTargetAtTime(level,t,.25);au.millPan.setTargetAtTime(side,t,.1)}}
  function rush(level){if(au){const t=au.c.currentTime;au.wind.setTargetAtTime(level,t,.12);au.windF.setTargetAtTime(200+1500*level,t,.2)}}
 
  // ---------- Two plain sheets of dark over the picture, under the captions ----------
@@ -220,7 +266,7 @@ export function create(ctx){
   const p=dims.geometry.attributes.position,c=dims.geometry.attributes.color,S=24,R=6
   for(let j=0,n=i*(S+1)*(R+1);j<=R;j++)for(let k=0;k<=S;k++,n++){
    const q=j/R*r,a=k/S*TAU,u=x+q*cos(a),v=z+q*sin(a)
-   p.setXYZ(n,u,ground(u,v)+.025,v);c.setXYZW(n,0,0,0,strength*(1-(j/R)**2)**2)
+   p.setXYZ(n,u,land(u,v)+.025,v);c.setXYZW(n,0,0,0,strength*(1-(j/R)**2)**2)
   }
   p.needsUpdate=c.needsUpdate=true
  }
@@ -418,17 +464,30 @@ export function create(ctx){
     if(gap>=C.gap&&v>most){most=v;best={x,z,r}}
    }
    if(!best)break
-   best.y=ground(best.x,best.z);best.R=best.r*1.11;list.push(best)
+   list.push(best)
   }
   // The modules created after this one look for clear ground in ctx.blockers. Hold the mouths there
   // until the first frame, so nobody stands a prop over a hole; after that a pit blocks nothing.
   const holds=list.map(p=>[p.x,p.z,p.r+1])
+  // The crater gets its own: the largest, on the floor of the Bowl, as near the middle as things allow.
+  {
+   const B=C.bowl,wide=(x,z)=>{let lo=99,hi=-99;for(let i=0;i<12;i++){const y=land(x+B.r*1.3*cos(i*PI/6),z+B.r*1.3*sin(i*PI/6));lo=min(lo,y);hi=max(hi,y)}return hi-lo<1&&lo>.5}
+   const stone=(x,z)=>{for(let a=-B.r;a<=B.r;a+=.5)for(let b=-B.r;b<=B.r;b+=.5)if(stony.has(cell(x+a,z+b)))return true;return false}
+   for(let i=0;i<600;i++){
+    const a=i*2.39996,d=B.within*sqrt(i/600),x=B.x+d*cos(a),z=B.z+d*sin(a)
+    if(solid(x,z,B.r+.7)||stone(x,z)||!wide(x,z)||list.some(p=>hypot(x-p.x,z-p.z)<8)||(sites.PLACES??[]).some(p=>hypot(x-p.x,z-p.z)<B.r+.9+p.r*.75)||
+     (ctx.shared?.hides||[]).some(h=>hypot(x-h.x,z-h.z)<B.r+h.r))continue
+    list.push({x,z,r:B.r,bowl:true});break
+   }
+  }
+  for(const p of list){p.y=land(p.x,p.z);p.R=p.r*1.11}
+  const bowl=list.find(p=>p.bowl)
   // Where each one lets you out: beside its mouth, on dry open ground.
   for(const p of list){
    p.out=[p.x+p.r+.75,p.z]
    for(let i=0;i<24;i++){
     const a=i*2.4,d=p.r+.75+.02*i,x=p.x+d*cos(a),z=p.z+d*sin(a)
-    if(ground(x,z)>.5&&!solid(x,z,.4)){p.out=[x,z];break}
+    if(land(x,z)>.5&&!solid(x,z,.4)&&floorAt(x,z)<land(x,z)+.05){p.out=[x,z];break}
    }
   }
   blockers.push(...holds)
@@ -450,12 +509,12 @@ export function create(ctx){
   const blank=()=>{const t=new T.DataTexture(new Uint8Array([140,128,112,255]),1,1);t.needsUpdate=true;return t}
   const L={uTorch:{value:V()},uAim:{value:V(0,0,-1)},uBeam:{value:new T.Color()},uCone:{value:new T.Vector4()},
    uAmb:{value:new T.Color()},uSun:{value:V(0,1,0)},uSunC:{value:new T.Color()},uHaze:{value:scene.fog?.color||new T.Color(0)},uFog:{value:0},
-   uTex:{value:rock.map||blank()}}
+   uTex:{value:rock.map||blank()},uEyeA:{value:V()},uEyeB:{value:V()},uEye:{value:0}}
   const shaftMat=o=>new T.ShaderMaterial({...o,uniforms:{...L,uSolo:{value:new T.Vector4()}},
    vertexShader:`attribute vec4 aPit;uniform vec4 uSolo;varying vec4 pit;varying vec3 P;
    void main(){pit=uSolo.z>0.?uSolo:aPit;P=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);}`,
    fragmentShader:`varying vec4 pit;varying vec3 P;
-   uniform vec3 uTorch,uAim,uBeam,uAmb,uSun,uSunC,uHaze;uniform vec4 uCone;uniform float uFog;uniform sampler2D uTex;
+   uniform vec3 uTorch,uAim,uBeam,uAmb,uSun,uSunC,uHaze;uniform vec3 uEyeA,uEyeB;uniform vec4 uCone;uniform float uFog,uEye;uniform sampler2D uTex;
    float h3(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
    float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
     return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
@@ -499,6 +558,12 @@ export function create(ctx){
     float shine=pow(max(0.,dot(n,normalize(l-d))),46.);
     vec3 outc=col*lit*.3183+beam*shine*wet*.035;
     outc*=smoothstep(4.5,1.2,deep);
+    // Two wet points, low down. They need light to be seen by, and do not like it.
+    if(uEye>.001){
+     vec3 g=uEyeA-cameraPosition,k=uEyeB-cameraPosition;
+     float m=min(length(g-d*dot(g,d)),length(k-d*dot(k,d)));
+     outc+=vec3(.5,.46,.34)*uEye*(smoothstep(.034,.012,m)+.05*smoothstep(.13,.0,m));
+    }
     float f=1.-exp(-uFog*uFog*dot(P-cameraPosition,P-cameraPosition));
     gl_FragColor=vec4(mix(outc,uHaze,f),1.);
     #include <colorspace_fragment>
@@ -509,7 +574,7 @@ export function create(ctx){
    rings.forEach(([rad,lift],j)=>{
     for(let k=0;k<=N;k++){
      const a=k%N/N*TAU,r=rad(a),x=p.x+r*cos(a),z=p.z+r*sin(a)
-     pos.push(x,ground(x,z)+lift(a),z);uv.push(x/188+.5,.5-z/188);col.push(...color(j,a,x,z));if(extra)ex.push(...extra)
+     pos.push(x,land(x,z)+lift(a),z);uv.push(x/188+.5,.5-z/188);col.push(...color(j,a,x,z));if(extra)ex.push(...extra)
      if(j&&k){const n=pos.length/3-1,m=n-N-1;idx.push(m-1,m,n-1,m,n,n-1)}
     }
    })
@@ -525,7 +590,7 @@ export function create(ctx){
    mouths.push(patch(p,[0,.3,.6,.85,1].map(k=>[()=>max(.001,k*p.R),()=>.03]),()=>[1,1,1],[p.x,p.z,p.R,p.y+.03]))
    const lump=a=>.65+.35*sin(4*a+p.z)+.25*sin(9*a+p.x)
    rims.push(patch(p,lips.map(([d,h])=>[a=>edge(p,a)+d*(1+.25*sin(5*a+p.r*7)),a=>h>.04?.035+(h-.03)*lump(a):h]),
-    (j,a,x,z)=>{const k=lips[j][2]*clamp(ground(x,z)*.62,.34,1)*(.8+.16*sin(17*a+j*3));return [k*.84,k*.86,k*.8]}))
+    (j,a,x,z)=>{const k=lips[j][2]*(.94+.16*sin(17*a+j*3));return tint3(x,z).map(v=>v*k)}))
    for(let i=0,n=9+floor(p.r*5);i<n;i++){                // stones turned out of the hole
     const r=.045+rnd()**2.2*.2,a=rnd()*TAU,d=edge(p,a)+.02+r*.55+rnd()**2*.9,x=p.x+d*cos(a),z=p.z+d*sin(a)
     const g=new T.IcosahedronGeometry(r,2),v=g.attributes.position
@@ -546,8 +611,29 @@ export function create(ctx){
   const throat=new T.Mesh(new T.CylinderGeometry(1,1,1,32,1,true),shaftMat({side:T.BackSide,depthTest:false,depthWrite:false}))
   throat.visible=false;throat.frustumCulled=false;throat.renderOrder=2;scene.add(throat)
 
-  let deep=-1,to=[],mode='',t=0,here=null,fade=0,walked=0,px=player.x,pz=player.z,heard=-1
+  let deep=-1,to=[],mode='',t=0,here=null,fade=0,walked=0,px=player.x,pz=player.z,heard=-1,stare=0,eyes=0,lung=0,due=0
   const calm=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
+  // The camera falls by hanging it from a node that sinks. The player's own height is the walker's business.
+  const well=new T.Group();scene.add(well)
+  function sink(d){
+   if(d>0){well.position.y=-d;if(cam.parent!==well)well.add(cam)}
+   else if(cam.parent===well)scene.add(cam)
+  }
+  // Whatever lives in the crater: it breathes, it looks up at you, and it goes down when the torch finds it.
+  function tenant(s){
+   if(!bowl)return
+   const B=C.bowl,dx=bowl.x-player.x,dz=bowl.z-player.z,d=hypot(dx,dz)||1
+   if(d>B.hear){if(eyes||lung){eyes=lung=0;L.uEye.value=0;breathe(0,false,0)}return}
+   lung+=s.dt;const w=sin(lung*TAU/5.2)
+   if((due-=s.dt)<0){due=.12;breathe(.5*abs(w)**1.5*(1-d/B.hear)**1.3*(w>0?1:.75),w>0,pan(bowl.x,bowl.z))}
+   const sunk=B.eyes+2.2*smooth(0,1,stare),far=bowl.R*.5,ax=dx/d,az=dz/d
+   const lit=d<bowl.r+3&&torch.visible&&sees(bowl.x+ax*far,bowl.y-B.eyes,bowl.z+az*far,-.4)
+   stare=clamp(stare+(lit?s.dt/B.nerve:-s.dt/9),0,1)
+   eyes+=((lit&&stare<1?1-stare**4:0)-eyes)*ease(9,s.dt)
+   L.uEye.value=eyes<.004?0:eyes
+   L.uEyeA.value.set(bowl.x+ax*far-az*.075,bowl.y-sunk,bowl.z+az*far+ax*.075)
+   L.uEyeB.value.set(bowl.x+ax*far+az*.075,bowl.y-sunk+.012,bowl.z+az*far-ax*.075)
+  }
   function light(){
    if(!mouth)return
    torch.getWorldPosition(L.uTorch.value);torch.target.getWorldPosition(L.uAim.value);L.uAim.value.sub(L.uTorch.value).normalize()
@@ -562,7 +648,8 @@ export function create(ctx){
    near(x,z){let d=99;for(const p of list)d=min(d,hypot(x-p.x,z-p.z)-p.r);return d},
    // Fixed for the take: one has no bottom, the rest form a single ring of one-way tunnels.
    reset(){
-    deep=list.length>2?floor(random()*list.length):-1
+    const plain=list.filter(p=>!p.bowl);sink(0)               // the occupied one always lets you out
+    deep=plain.length>2?list.indexOf(plain[floor(random()*plain.length)]):-1
     const ring=list.map((_,i)=>i).filter(i=>i!==deep)
     for(let i=ring.length-1;i>0;i--){const j=floor(random()*(i+1));[ring[i],ring[j]]=[ring[j],ring[i]]}
     to=[];ring.forEach((p,i)=>to[p]=ring[(i+1)%ring.length])
@@ -573,36 +660,36 @@ export function create(ctx){
     const dt=s.dt
     light()
     if(!live){                                          // dead, or safe on the gallery
-     if(mode){mode='';throat.visible=false;rush(0)}
+     if(mode){mode='';throat.visible=false;rush(0);sink(0)}
      if(fade&&!(s.dead>0&&fade>.99)){fade=max(0,fade-dt/C.rise);black(fade)}
      px=player.x;pz=player.z;return
     }
     if(mode==='fall'){
-     // Moves the player: held over the shaft (x,z), and sunk below the ground (y) so the camera really falls.
+     // Moves the player: held over the shaft (x,z) while the camera falls down it.
      t+=dt
-     const k=ease(10,dt),floorY=ground(here.x,here.z)
+     const k=ease(10,dt),down=calm?.matches||t>=C.fall?0:3*t+7*t*t
      player.x+=(here.x-player.x)*k;player.z+=(here.z-player.z)*k
-     player.y=floorY-(calm?.matches||t>=C.fall?0:3*t+7*t*t)
-     throat.visible=player.y+1.6<here.y&&t<C.fall
+     sink(down);throat.visible=down>1.6
      fade=min(1,t/C.fall);black(fade);rush(.05+.3*fade)
      if(t>=C.fall+(here.kill?C.deep:C.dark)){
-      throat.visible=false;rush(0);mode=''
+      throat.visible=false;rush(0);mode='';sink(0)
       if(here.kill)ctx.kill('That one had no bottom.')
       else{
        // Moves the player: out at the mouth of a different pit.
        const p=list[to[here.i]]
-       player.x=p.out[0];player.z=p.out[1];player.y=ground(player.x,player.z);ctx.lift(C.toss)
+       player.x=p.out[0];player.z=p.out[1];player.y=floorAt(player.x,player.z);ctx.lift(C.toss)
        ctx.record('Pit / it let me out somewhere else')
       }
      }
      px=player.x;pz=player.z;return
     }
     if(fade){fade=max(0,fade-dt/C.rise);black(fade)}
+    tenant(s)
     let d=99,p=null
     for(const q of list){const e=hypot(player.x-q.x,player.z-q.z)-q.r;if(e<d){d=e;p=q}}
     const step=hypot(player.x-px,player.z-pz);px=player.x;pz=player.z
     if(!p)return
-    const low=player.y-ground(player.x,player.z)
+    const low=player.y-floorAt(player.x,player.z)
     if(d<p.r*(C.trip-1)&&low<C.hop){                     // you can jump one, if you clear it
      mode='fall';t=0;const i=list.indexOf(p)
      here={x:p.x,z:p.z,y:p.y,i,kill:i===deep&&armed}
@@ -611,7 +698,7 @@ export function create(ctx){
     }
     // Near a pit you hear your own feet. An honest one says them back. The deep one keeps them.
     if(step<1.5&&low<.06)walked+=step
-    if(walked>C.stride){
+    if(walked>clamp(.5+.145*step/max(dt,.001),.55,1.52)){  // the walker's own step length
      walked=0
      if(d<C.hear){const k=1-max(0,d)/C.hear;heard=list.indexOf(p)===deep?0:C.echo*k;footfall(.1+.16*k,heard,pan(p.x,p.z))}
     }
@@ -690,7 +777,7 @@ export function create(ctx){
     else if(p.k===3){const f=((s*2+t*.8/p.r)%2-1)*.85;x=p.r*(p.dx*f-p.dz*(d-.55)*1.6);z=p.r*(p.dz*f+p.dx*(d-.55)*1.6);y=.12+.5*s}
     else{y=.1+1.1*abs(sin(t*.45+a));w=-t}
     x+=p.x;z+=p.z
-    bits.setMatrixAt(i*P+j,m4.compose(at.set(x,ground(x,z)+y,z),q.setFromEuler(e.set(a+w*.21,a*3+w*.33,s*5)),size.setScalar(r)))
+    bits.setMatrixAt(i*P+j,m4.compose(at.set(x,land(x,z)+y,z),q.setFromEuler(e.set(a+w*.21,a*3+w*.33,s*5)),size.setScalar(r)))
    }
    bits.instanceMatrix.needsUpdate=true
   }
@@ -713,7 +800,7 @@ export function create(ctx){
    const a=atan2(-dx,-dz),i=head,p=trail[i];left=-left
    p.x=player.x+cos(a)*.11*left;p.z=player.z-sin(a)*.11*left
    head=(head+1)%F.keep;count=min(F.keep,count+1);lx=player.x;lz=player.z
-   const h=ground(p.x,p.z);nrm.set(h-ground(p.x+.2,p.z),.2,h-ground(p.x,p.z+.2)).normalize()
+   const h=floorAt(p.x,p.z);nrm.set(land(p.x-.2,p.z)-land(p.x+.2,p.z),.4,land(p.x,p.z-.2)-land(p.x,p.z+.2)).normalize()
    q.setFromUnitVectors(UP,nrm).multiply(turn.setFromAxisAngle(UP,a))
    feet.setMatrixAt(i,m4.compose(at.set(p.x,h+.035,p.z),q,size.set(left,1,1)));feet.instanceMatrix.needsUpdate=true
   }
@@ -751,7 +838,7 @@ export function create(ctx){
     if(rain){const w=inside?inside.rain:1;if(rate!==w){rate=abs(w-rate)<.01?w:rate+(w-rate)*ease(4,dt);rain.material.opacity=wet*rate}}
     const press=kind==='heavy'?1:0;if(heavy!==press)heavy=abs(press-heavy)<.01?press:heavy+(press-heavy)*ease(2.2,dt)
     weight(heavy)
-    air=player.y>ground(player.x,player.z)+.05
+    air=player.y>floorAt(player.x,player.z)+.05
     if(live&&!falling&&dt>0){
      // island.js applies gravity in four sub-steps; undo that to recover the speed it ended on.
      const g=ctx.regions?.[s.loc]?.g??16,vy=(player.y-ly)/dt-.375*g*dt
@@ -762,7 +849,7 @@ export function create(ctx){
      if(kind==='slide'){
       // Moves the player: carried sideways, but never into the sea, a trunk or a pit.
       const x=player.x+inside.dx*C.slide*dt,z=player.z+inside.dz*C.slide*dt
-      if(ground(x,z)>C.sea&&!solid(x,z,.26)&&pits.near(x,z)>.3){player.x=x;player.z=z;if(!air)player.y=ground(x,z)}
+      if(ground(x,z)>C.sea&&!solid(x,z,.26)&&pits.near(x,z)>.3){player.x=x;player.z=z}
      }
      if(!air)print()
     }
@@ -773,16 +860,161 @@ export function create(ctx){
    }}
  })()
 
+ // ============================================================ 5. SHIFTING GROUND
+ // Now and then a patch of the outer island starts to run like a river and will not be crossed.
+ // It crawls and grinds for a few seconds first. It never kills: it only closes a way, for a while.
+ const shifting=(()=>{
+  const C=TUNE.shifting,list=[],SEG=84,RINGS=30,places=sites.PLACES??[]
+  // Walking room, by the metre. Even with every patch running at once the island must stay in one piece.
+  const W=140,HALF=70,at2=(i,j)=>j*W+i,free=new Uint8Array(W*W),seen=new Uint8Array(W*W),queue=new Int32Array(W*W)
+  for(let j=0;j<W;j++)for(let i=0;i<W;i++){const x=i-HALF+.5,z=j-HALF+.5;free[at2(i,j)]=land(x,z)>.3&&!solid(x,z,.3)?1:0}
+  function reach(patches){                              // cells you can walk to from the spawn, around the patches
+   seen.fill(0);let n=0,head=0;const s0=at2(floor(spawn.x+HALF),floor(spawn.z+HALF));queue[n++]=s0;seen[s0]=1
+   while(head<n){
+    const k=queue[head++],i=k%W,j=(k-i)/W
+    for(let q=0;q<4;q++){
+     const a=i+(q===0)-(q===1),b=j+(q===2)-(q===3),m=at2(a,b)
+     if(a<0||b<0||a>=W||b>=W||seen[m]||!free[m])continue
+     const x=a-HALF+.5,z=b-HALF+.5;let shut=false
+     for(const p of patches)if((x-p.x)**2+(z-p.z)**2<(p.r+.3)**2)shut=true
+     if(!shut){seen[m]=1;queue[n++]=m}
+    }
+   }
+   return n
+  }
+  const whole=reach([])
+  function fits(x,z,r){
+   if(hypot(x-spawn.x,z-spawn.z)<r+15||hypot(x-door.x,z-door.z)<r+12||relays.some(q=>hypot(x-q.x,z-q.z)<r+9))return false
+   if(pits.near(x,z)<r+1.8||places.some(p=>hypot(x-p.x,z-p.z)<r+min(p.r,8)*.8+1.2)||list.some(p=>hypot(x-p.x,z-p.z)<C.apart))return false
+   let trunks=0;for(const b of blockers)if(hypot(x-b[0],z-b[1])<r+b[2]&&++trunks>3)return false
+   for(let i=0;i<16;i++)if(land(x+(r+1)*cos(i*PI/8),z+(r+1)*sin(i*PI/8))<.45)return false
+   return land(x,z)>.8
+  }
+  const areaOf=ps=>ps.reduce((n,p)=>{for(let j=0;j<W;j++)for(let i=0;i<W;i++)if(free[at2(i,j)]&&hypot(i-HALF+.5-p.x,j-HALF+.5-p.z)<p.r+.3)n++;return n},0)
+  for(let i=0,bfs=0;i<6000&&list.length<C.count&&bfs<60;i++){
+   const a=rnd()*TAU,d=C.from+(C.to-C.from)*rnd(),x=d*cos(a),z=d*sin(a),r=between(C.r,rnd)
+   if(!fits(x,z,r))continue
+   bfs++;const p={x,z,r},all=[...list,p]
+   if(whole-reach(all)-areaOf(all)>25)continue           // it would wall something off
+   const h=.8;let gx=land(x+h,z)-land(x-h,z),gz=land(x,z+h)-land(x,z-h),g=hypot(gx,gz)
+   if(g<.05){gx=-z;gz=x;g=d}                            // downhill, or along the shore where it is flat
+   Object.assign(p,{dx:-gx/g,dz:-gz/g,amp:0,mode:'calm',left:0,stop:[x,z,r-.35],shut:false,told:false});list.push(p)
+  }
+  list.sort((a,b)=>atan2(a.z,a.x)-atan2(b.z,b.x))        // neighbours in the list are neighbours round the shore
+  const N=list.length,amps=Array.from({length:max(1,N)},()=>0),runs=amps.map(()=>0)
+
+  // The surface: the island's own sand, draped just under the terrain. As it wakes, ridges break through and travel.
+  const pos=[],nor=[],uv=[],col=[],flow=[],idx=[]
+  list.forEach((p,n)=>{
+   const first=pos.length/3
+   for(let j=0;j<=RINGS;j++)for(let k=0;k<=SEG;k++){
+    const q=j/RINGS*(p.r+.5),a=k%SEG/SEG*TAU,x=p.x+q*cos(a),z=p.z+q*sin(a)
+    pos.push(x,land(x,z),z);uv.push(x/188+.5,.5-z/188);col.push(...tint3(x,z));flow.push(p.dx,p.dz,j/RINGS,n)
+    const gx=land(x-.25,z)-land(x+.25,z),gz=land(x,z-.25)-land(x,z+.25),l=hypot(gx,.5,gz);nor.push(gx/l,.5/l,gz/l)
+    if(j&&k){const c=first+j*(SEG+1)+k,b=c-SEG-1;idx.push(b-1,b,c-1,b,c,c-1)}
+   }
+  })
+  const u={uAmp:{value:amps},uRun:{value:runs}},K=max(1,N)
+  const skin=sand.clone()
+  skin.onBeforeCompile=(sh,gl)=>{
+   if(sand.onBeforeCompile)sand.onBeforeCompile(sh,gl)
+   Object.assign(sh.uniforms,u)
+   sh.vertexShader=`attribute vec4 aFlow;uniform float uAmp[${K}],uRun[${K}];varying vec2 vStill;varying float vLow;
+    float hs(vec2 p){p=fract(p*vec2(.1031,.1137));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x*7.);}
+    float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hs(i),hs(i+vec2(1,0)),f.x),mix(hs(i+vec2(0,1)),hs(i+1.),f.x),f.y);}
+    // Ridges ride down the flow; between them the sand slumps into hollows that open and close.
+    float heave(vec2 w,float amp,float run,float rim){
+     vec2 d=aFlow.xy;float a=dot(w,d),b=dot(w,vec2(-d.y,d.x));
+     a+=1.1*ns(vec2(b*.45,a*.3-run*.1))+.35*ns(w*1.3);
+     float ridge=1.-abs(2.*fract(a*.52-run*.52)-1.);ridge=ridge*ridge*(3.-2.*ridge);
+     float slump=ns(vec2(a*.38-run*.3,b*.5)+9.),grain=ns(vec2(a*2.6-run*2.,b*2.9));
+     float edge=1.-smoothstep(.62,1.,rim+.16*(ns(w*.9)-.5));
+     return edge*amp*${C.rise.toFixed(2)}*(.30+.72*ridge-.62*smoothstep(.5,.8,slump)+.13*grain)-.07*(1.-amp*edge);
+    }
+   `+sh.vertexShader.replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
+    int patchId=int(aFlow.w+.5);float am=uAmp[patchId],rn=uRun[patchId];vec2 w0=position.xz;
+    float h0=heave(w0,am,rn,aFlow.z),hx=heave(w0+vec2(.14,0.),am,rn,aFlow.z),hz=heave(w0+vec2(0.,.14),am,rn,aFlow.z);
+    objectNormal=normalize(objectNormal+vec3(h0-hx,0.,h0-hz)/.14);`)
+    .replace('#include <begin_vertex>','#include <begin_vertex>\n transformed.y+=h0;vLow=h0;')
+    .replace('#include <uv_vertex>',`#include <uv_vertex>
+    vStill=uv;
+    #ifdef USE_MAP
+     vMapUv+=(mapTransform*vec3(-aFlow.x,aFlow.y,0.)).xy*uRun[int(aFlow.w+.5)]/188.;
+    #endif
+    #ifdef USE_BUMPMAP
+     vBumpMapUv+=(bumpMapTransform*vec3(-aFlow.x,aFlow.y,0.)).xy*uRun[int(aFlow.w+.5)]/188.;
+    #endif`)
+   sh.fragmentShader='varying vec2 vStill;varying float vLow;\n'+sh.fragmentShader
+    .replace(/texture2D\(contactMap,[^)]*\)/,'texture2D(contactMap,vStill)')
+    .replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.rgb*=mix(.32,1.12,smoothstep(-.02,.26,vLow));')
+  }
+  skin.customProgramCacheKey=()=>'living-shifting-'+K
+  let sheetMesh=null
+  if(N){
+   const g=new T.BufferGeometry();g.setIndex(idx)
+   for(const [name,a,n] of [['position',pos,3],['normal',nor,3],['uv',uv,2],['color',col,3],['aFlow',flow,4]])g.setAttribute(name,new T.Float32BufferAttribute(a,n))
+   sheetMesh=new T.Mesh(g,skin);sheetMesh.receiveShadow=true;sheetMesh.visible=false;sheetMesh.frustumCulled=false;scene.add(sheetMesh)
+  }
+  function shut(p,on){                                  // closed to everyone, hunters included
+   if(p.shut===on)return
+   p.shut=on
+   if(on)blockers.push(p.stop);else{const i=blockers.indexOf(p.stop);if(i>=0)blockers.splice(i,1)}
+  }
+  // Not beside one that is already running, and never more than a couple.
+  const mayWake=n=>list.filter(p=>p.mode!=='calm').length<C.atOnce&&
+   (N<3||list[(n+1)%N].mode==='calm'&&list[(n+N-1)%N].mode==='calm')
+  let due=0
+  return {list,
+   reset(){for(const p of list){shut(p,false);p.mode='calm';p.amp=0;p.left=between(C.first)}},
+   wake(n){list[n].left=0},                             // for tests
+   frame(s,live,falling){
+    const dt=s.dt;let any=false,loudest=0,side=0
+    for(let n=0;n<N;n++){
+     const p=list[n],dx=player.x-p.x,dz=player.z-p.z,d=hypot(dx,dz)||.01
+     p.left-=dt*(p.mode==='calm'&&ctx.shared.threat>.4?C.hurry:1)
+     if(p.mode==='calm'){
+      if(p.left<=0){if(live&&mayWake(n)){p.mode='warn';p.left=C.warn;p.told=false}else p.left=4+6*random()}
+     }else if(p.mode==='warn'){
+      p.amp=.5*smooth(C.warn,0,p.left)
+      if(!p.told&&live&&d<p.r+4){p.told=true;ctx.say('The ground is moving.')}
+      if(p.left<=0){p.mode='run';p.left=between(C.active)}
+     }else if(p.mode==='run'){
+      p.amp+=(1-p.amp)*ease(1.2,dt)
+      // Nobody is ever sealed in: the way only shuts once the player is off it.
+      if(d>p.r+.1)shut(p,true)
+      else if(!p.shut&&live&&!falling){
+       // Moves the player: carried out along the flow and toward the nearer edge, round any trunk, never into the sea.
+       const push=C.carry*dt,ax=dx/d*.75+p.dx*.5,az=dz/d*.75+p.dz*.5,l=hypot(ax,az)||1
+       for(const t of [0,.9,-.9,1.7,-1.7]){
+        const x=player.x+(ax*cos(t)-az*sin(t))/l*push,z=player.z+(az*cos(t)+ax*sin(t))/l*push
+        if(land(x,z)>.3&&!solid(x,z,.27)&&pits.near(x,z)>.3){player.x=x;player.z=z;break}
+       }
+      }
+      if(p.left<=0){p.mode='settle';p.left=C.settle;shut(p,false)}
+     }else{p.amp=smooth(0,C.settle,p.left);if(p.left<=0){p.mode='calm';p.amp=0;p.left=between(C.calm)}}
+     amps[n]=p.amp
+     if(p.amp){
+      any=true;runs[n]=(runs[n]+dt*1.15*p.amp)%4800
+      // Heard before it is seen: full voice from the first second of the warning.
+      const k=(p.mode==='warn'?smooth(C.warn,C.warn-1.2,p.left):p.amp)*clamp(1-max(0,d-p.r)/C.hear)**1.5
+      if(k>loudest){loudest=k;side=d<p.r?0:pan(p.x,p.z)}
+     }
+    }
+    if(sheetMesh)sheetMesh.visible=any
+    if((due-=dt)<0){due=.12;grind(live?.75*loudest:0,side)}
+   }}
+ })()
+
  // ============================================================ every frame
  let take=null,since=0
  return {
-  parts:{lighthouse,forest,pits,pockets,sees,seesTower}, // for debugging and tests
+  parts:{lighthouse,forest,pits,pockets,shifting,sees,seesTower,land,floorAt}, // for debugging and tests
   update(s){
    aim(s)
    if(take===null)pits.release()
    if(s.take!==take){
     take=s.take;since=0
-    lighthouse.reset(s);forest.reset(s);pits.reset(s);pockets.reset(s)
+    lighthouse.reset(s);forest.reset(s);pits.reset(s);pockets.reset(s);shifting.reset(s)
    }
    const live=!(s.dead>0||s.top)
    armed=live&&s.elapsed>=(ctx.shared.safeUntil??45)
@@ -791,6 +1023,7 @@ export function create(ctx){
    pits.frame(s,live)
    const falling=pits.mode==='fall'
    pockets.frame(s,live,falling)
+   shifting.frame(s,live,falling)
    if((since+=s.dt)>=TUNE.look){
     lighthouse.tick(s,since)
     if(live&&!falling)forest.tick(s,since)
