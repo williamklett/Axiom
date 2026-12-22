@@ -1,3 +1,6 @@
+import {seaFans} from './reef.js'
+import {tidePool,spray} from './weather.js'
+import wrackURL from './materials/wrack.webp'
 import {recorder} from './camera.js'
 import barkURL from './materials/bark.webp'
 import limestoneURL from './materials/lime.webp'
@@ -15,7 +18,7 @@ const $=s=>document.querySelector(s), menu=$('dialog')
 const {sin,cos,hypot,PI}=Math, TAU=2*PI, V=(...v)=>new T.Vector3(...v)
 let seed=48
 const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
-const scene=new T.Scene(), cam=new T.PerspectiveCamera(69,1,.045,350)
+const scene=new T.Scene(), cam=new T.PerspectiveCamera(61,1,.045,350)
 const gl=new T.WebGLRenderer({antialias:true})
 document.body.prepend(gl.domElement)
 const recordFrame=recorder(gl)
@@ -39,27 +42,30 @@ function texture(url){
  map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4
  return map
 }
-const sky=texture(skyURL),soil=texture(soilURL)
+const sky=texture(skyURL),soil=texture(soilURL),wrack=texture(wrackURL)
 T.DefaultLoadingManager.onLoad=()=>{sun.shadow.needsUpdate=true}
 function mesh(geo,mat,x=0,y=0,z=0){
  const m=new T.Mesh(geo,mat);m.position.set(x,y,z);scene.add(m);return m
 }
 // Sample the same radiance in the sky and in the wave reflections.
+const wind={value:0}
 const breath={value:1},haze={value:scene.fog.color},density={value:scene.fog.density}
-const marineLight={sky:{value:sky},radiance:breath,haze,density}
+const marineLight={airTime:wind,sky:{value:sky},radiance:breath,haze,density}
 const heavens=`
 uniform sampler2D sky;
-uniform float radiance,density;
+uniform float radiance,density,airTime;
 uniform vec3 haze;
 vec3 skyLight(vec3 d){
  float u=.5+atan(d.x,-d.z)/6.283185;
  float v=min(.996,.405+.379*asin(clamp(d.y,-1.,1.)));
  vec2 pixel=vec2(u,max(.344,v));
+ float shift=sin(airTime*.09+3.*v)*.003;
+ pixel.x+=shift*sin(u*3.141593)*smoothstep(.38,.8,v);
  vec2 dx=dFdx(pixel),dy=dFdy(pixel);
  dx.x-=floor(dx.x+.5);dy.x-=floor(dy.x+.5);
  vec3 c=textureGrad(sky,pixel,dx,dy).rgb;
  float edge=smoothstep(.46,.5,abs(u-.5));
- c=mix(c,textureGrad(sky,vec2(1.-u,max(.344,v)),dx,dy).rgb,.5*edge);
+ c=mix(c,textureGrad(sky,vec2(1.-pixel.x,pixel.y),dx,dy).rgb,.5*edge);
  float power=smoothstep(.09,.76,max(c.r,c.g));
  c*=mix(.76,1.36*radiance,power);
  c+=power*vec3(.01,.064,.065)*smoothstep(.44,.56,u);
@@ -82,7 +88,7 @@ function worn(color,map,bumpScale,specular=0x333333){
  return new T.MeshPhongMaterial({color,map,bumpMap:map,bumpScale,specular,shininess:22})
 }
 const metal=worn(0x514941,lime,.019),rust=worn(0xac5c37,lime,.04),ivory=worn(0xe4ddd5,lime,.02)
-const wind={value:0}
+
 const box=(x,y,z,w,h,d,m)=>mesh(new T.BoxGeometry(w,h,d),m,x,y,z)
 const cyl=(x,y,z,r,h,m,b=r)=>mesh(new T.CylinderGeometry(r,b,h,32),m,x,y,z)
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(x,b))
@@ -90,9 +96,9 @@ function ground(x,z){
  const r=hypot(x*.98,z*.86)
  const dune=2.7*Math.exp(-((x-6)**2+(z+16)**2)/300)
  const raw=1.65+dune+.31*sin(x*.33+z*.22)+.21*cos(z*.55)+.12*sin(.84*x-.4*z)+.04*cos(x*2+z)
- return raw-.18*Math.max(0,r-32)-.07*Math.max(0,-x-8)
+ return raw-.18*Math.max(0,r-52)-.05*Math.max(0,-x-22)
 }
-const terrain=new T.PlaneGeometry(124,124,248,248).rotateX(-PI/2)
+const terrain=new T.PlaneGeometry(188,188,376,376).rotateX(-PI/2)
 const pts=terrain.attributes.position,colors=[]
 for(let i=0;i<pts.count;i++){
  const x=pts.getX(i),z=pts.getZ(i),y=ground(x,z)
@@ -101,7 +107,7 @@ for(let i=0;i<pts.count;i++){
  const shade=clamp(y*.62,.34,1)*(.76+.24*rand())*(1-.58*clamp(1-hypot(x-6,z+16)/6))
  colors.push(shade*(1-.59*grass),shade*(1-.42*grass),shade*(1-.63*grass))
 }
-soil.repeat.set(26,26)
+soil.repeat.set(39,39)
 terrain.setAttribute('color',new T.Float32BufferAttribute(colors,3));terrain.computeVertexNormals()
 const sand=new T.MeshPhongMaterial({map:soil,vertexColors:true,bumpMap:soil,bumpScale:.125,specular:0x797e7e,shininess:40})
 mesh(terrain,sand).receiveShadow=true
@@ -292,7 +298,7 @@ function branch(a,d,r,n){
 }
 
 for(let i=0;i<2100;i++){
- const x=rand()*90-45,z=rand()*100-50,y=ground(x,z),path=Math.abs(x-(32-z)/8)<2&&z> -14
+ const x=rand()*134-67,z=rand()*140-70,y=ground(x,z),path=Math.abs(x-(32-z)/8)<2&&z> -14
  if(y<-.35||path||hypot(x-X,z-Z)<5) continue
  if(i<350){
   const r=.15+rand()**3*1.48
@@ -363,12 +369,15 @@ contact(X,Z,6,.93)
 const occlusion=new T.DataTexture(shadeData,width,width,T.RedFormat)
 occlusion.magFilter=T.LinearFilter;occlusion.minFilter=T.LinearFilter;occlusion.needsUpdate=true
 sand.onBeforeCompile=shader=>{
+ shader.uniforms.wrack={value:wrack}
  shader.uniforms.contactMap={value:occlusion}
- shader.fragmentShader='uniform sampler2D contactMap;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+ shader.fragmentShader='uniform sampler2D wrack,contactMap;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
   #include <map_fragment>
   float ao=texture2D(contactMap,vMapUv/26.).r;
   vec3 mud=texture2D(map,vMapUv.yx*.316).rgb;
-  diffuseColor.rgb*=ao*(.5+mud*1.6);
+  vec3 stones=texture2D(wrack,vMapUv*1.57).rgb;
+  float gravel=smoothstep(.06,.20,mud.g);
+  diffuseColor.rgb=mix(diffuseColor.rgb,stones*.86,gravel*.83)*ao*(.5+mud*1.6);
  `).replace('#include <specularmap_fragment>',`
   #include <specularmap_fragment>
   specularStrength*=ao*ao*smoothstep(.045,.32,mud.r);
@@ -439,7 +448,7 @@ music.onchange=()=>{
 }
 audio.loop=true;audio.volume=.29
 const keys=new Set(), player=V(0,ground(0,32),32)
-let yaw=-.12,pitch=.205,vy=0,walking=0,loc=0,value=0,elapsed=0,until=0,notice='',muted=false,notes=false,top=false,won=false
+let yaw=-.12,pitch=.125,vy=0,walking=0,loc=0,value=0,elapsed=0,until=0,notice='',muted=false,notes=false,top=false,won=false
 const drops=[]
 for(let i=0;i<1200;i++){
  const x=rand()*24-12,y=rand()*16-8,z=rand()*24-12
@@ -504,7 +513,7 @@ function survival(dt){
 }
 function respawn(){
  take++;damage=dead=vy=value=loc=0
- player.set(0,ground(0,32),32);yaw=-.12;pitch=.205
+ player.set(0,ground(0,32),32);yaw=-.12;pitch=.125
  say('Tape '+take+'  /  Tab to review recordings')
 }
 function ascend(){
@@ -535,7 +544,7 @@ function pause(){
 function lock(){gl.domElement.requestPointerLock?.()?.catch(()=>say('Drag to look around'))}
 $('button').onclick=()=>{
  if(burnMode)soundBed()
- menu.close();$('button').textContent='RESUME ↗';lock()
+ $('details').open=false;menu.close();$('button').textContent='RESUME ↗';lock()
  audio.play().catch(()=>say('Sound unavailable'))
 }
 gl.domElement.onclick=()=>{if(!document.pointerLockElement&&!menu.open)lock()}
@@ -664,7 +673,7 @@ if(burnMode){
  fitting(new T.CircleGeometry(.228,40),bright(0xb87028),0,hub,.059)
  $('small').textContent='FIELD RECORDING   /   02   THE BURN'
  $('dialog p').innerHTML='A red seam has opened west of the lighthouse.<br>Bring back the coral. Get inside.'
- $('dialog p+p').innerHTML='WASD walk · Mouse or arrows look · Shift run · Space jump<br>L flashlight · E interact · J jar · M sound · Esc pause'
+ $('details p').innerHTML='WASD walk · Mouse or arrows look · Shift run · Space jump<br>L flashlight · E interact · J jar · M sound · Esc pause'
  $('a').textContent='Low Water ↗'
  $('a').href='#'
 }
@@ -764,6 +773,9 @@ window.onhashchange=()=>location.reload()
 const burnSun=new T.Color(0x9944ff),burnRose=new T.Color(0xff0928),burnFog=new T.Color(0x511635)
 const baseSun=sun.color.clone(),baseRose=rose.color.clone(),baseFog=scene.fog.color.clone()
 let last=performance.now(),stride=0
+seaFans(scene,ground,V(X,H,Z),contact)
+const pool=tidePool(scene,wind,dome,terrain,sea)
+spray(scene,wind,haze,density)
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 function frame(now){
  const dt=Math.min(.08,(now-last)/1000);last=now
@@ -788,15 +800,15 @@ function frame(now){
  torch.target.position.set(.13*stride*cos(walking*.5),-.12+.066*stride*sin(walking+.4),-6)
  dome.position.copy(cam.position)
  mist.position.y=.06*sin(elapsed*2)
- wind.value=sea.material.uniforms.time.value=elapsed
+ wind.value=motion.matches&&menu.open?wind.value:now*.001
  breath.value=1+.15*sin(elapsed*.51)+.09*sin(elapsed*.21)+(won?.26:0)
  sun.intensity=1.6*breath.value
  rose.intensity=.85+.42*sin(elapsed*.33)
- if(!won)beacon.color.setScalar(.15+.85*Math.max(0,cos(elapsed*1.4))**12).multiply(new T.Color(1,.15,.05))
+ if(!won)beacon.color.setScalar(.72+2.6*Math.max(0,cos(wind.value*1.4))**8).multiply(new T.Color(1,.123,.037))
  beam.visible=won
  beam.rotation.y=elapsed*.49
  halo.material.color.copy(beacon.color)
- halo.material.opacity=won?.7:.45
+ halo.material.opacity=won?.7:.62
  const streaks=rainGeo.attributes.position
  rain.position.copy(cam.position)
  for(let i=0;i<streaks.count;i+=2){
@@ -813,6 +825,7 @@ function frame(now){
   scene.fog.density+=((foreign?.034:.014)-scene.fog.density)*blend
   density.value=scene.fog.density
  }
+ pool.visible=cam.position.distanceTo(pool.position)<33
  recordFrame(scene,cam,elapsed,dt)
  requestAnimationFrame(frame)
 }

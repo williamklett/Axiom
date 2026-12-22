@@ -27,10 +27,18 @@ import * as entities from './entities.js'
 import * as anomalies from './anomalies.js'
 import * as tape from './tape.js'
 import * as space from './space.js'
+import * as chase from './chase.js'
+import * as sea from './sea.js'
+import * as places from './places.js'
 
 export function initHorror(ctx){
+ // ctx.shared: the only channel between horror modules.
+ //   hides   [{x,z,r}]  places where a hunter loses sight of the player (places.js fills it)
+ //   threat  0..1       any hunter may raise it each frame with Math.max; index.js decays it
+ //   safeUntil          elapsed time before which nothing may kill (set on each new take)
+ ctx.shared={hides:[],threat:0,safeUntil:45}
  const live=[]
- for(const [name,mod] of Object.entries({entities,anomalies,tape,space})){
+ for(const [name,mod] of Object.entries({places,entities,chase,sea,anomalies,tape,space})){
   try{live.push({name,inst:mod.create(ctx)})}
   catch(e){console.warn('horror/'+name+' failed to start',e)}
  }
@@ -41,6 +49,7 @@ export function initHorror(ctx){
   if(!warp||warp.off||!warp.inst.pace)return 1
   try{const k=warp.inst.pace(x,z,dx,dz);return k>.05&&k<4?k:1}catch(e){warp.off=true;return 1}
  },update(s){
+  ctx.shared.threat=Math.max(0,ctx.shared.threat-s.dt*.5)
   for(const m of live){
    if(m.off)continue
    try{m.inst.update(s)}catch(e){m.off=true;console.warn('horror/'+m.name+' switched off',e)}

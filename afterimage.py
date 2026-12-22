@@ -1,7 +1,11 @@
 """Afterimage. A cyclic 48-bar stereo cue. Requires NumPy and SciPy."""
+import argparse
 import numpy as np
 from scipy import signal
 from scipy.io.wavfile import write
+parser=argparse.ArgumentParser()
+parser.add_argument('--underpass', action='store_true', help='Render the alternate industrial score')
+dark=parser.parse_args().underpass
 sr=44100
 beat=60/122
 length=round(192*beat*sr)
@@ -34,10 +38,32 @@ def shape(t,a,r):
 # Pivot on C# and G# through changing inversions.
 chords=[[38,57,61,64,68],[33,56,59,61,64],[30,52,57,61,68],[28,52,56,59,66]]
 motif=[(0,73,2.7),(3,76,1.9),(5.5,68,2.3),(8.5,71,2),(11,68,1),(12,64,3.6)]
+if dark:
+    # Suspended F, with a semitone descent and a second bass voice below the pulse.
+    chords=[[29,48,53,56,60],[29,46,53,55,61],[25,44,51,53,60],[30,48,53,56,61]]
+    motif=[(.35,72,2.3),(3.5,73,.87),(5,72,1.5),(7,68,3.2),(11.75,65,2.25),(15,67,.5)]
+    # Street noise, passing trains and pitch-drifting electrical resonance.
+    for k in range(6):
+        t=time(28)
+        envelope=sin(pi*t/t[-1])**2
+        metallic=phase(85+(-1)**k,t,.58*np.tanh(4-t)+.1*sin(6*t))
+        brake=sin(metallic+.85*sin(metallic*1.006))
+        rumble=low(rng.standard_normal(len(t)),325)
+        layer(k*32-5,rumble*envelope,.29,(-1)**k*.45)
+        layer(k*32-3,brake*envelope,.009,(-1)**k*.61)
+    t=time(192)
+    layer(0,(sin(100*pi*t)+.29*sin(300*pi*t))*shape(t,2,2),.024,0,True)
 for block in range(12):
     at=16*block
     root,*tones=chords[block%4]
     energy=[.25,.38,.46,.64,.74,.79,.43,.16,.86,1,.72,.29][block]
+    if dark:
+        energy=[.54,.57,.82,.9,.45,.30,.78,.87,.99,.93,.61,.40][block]
+        for j in range(16):
+            t=time(.94)
+            p=phase(root+12,t,.19*sin(9*t)-.65*exp(-17*t))
+            reese=np.tanh(1.9*(sin(p)+.44*sin(1.012*p)+.18*sin(2*p)))
+            layer(at+j+.19,low(reese,240)*shape(t,13,23),energy*.094,0,True)
     t=time(19)
     for j,n in enumerate(tones):
         for side in (-1,1):
@@ -50,25 +76,29 @@ for block in range(12):
     layer(at,np.tanh(1.25*sin(p)+.17*sin(2*p))*shape(t,3,4),.105+energy*.11,0,True)
     # A choir of synthetic vowels with formant emphasis and wandering pitch.
     for offset,n,d in motif:
-        if block in [2,6,10]:n={76:73,71:69,64:61}.get(n,n)
+        if not dark and block in [2,6,10]:n={76:73,71:69,64:61}.get(n,n)
         if block%4==3 and offset<8:continue
-        if block in [4,5,9]:n+=12 if offset in [5.5,12] else 0
+        if not dark and block in [4,5,9]:n+=12 if offset in [5.5,12] else 0
         t=time(d+1)
         p=phase(n-12,t,-.65*exp(-11*t)+.13*sin(29*t)+.075*sin(t*4))
         vocal=sum(sin(p*k+.24*sin(t*5))*w for k,w in enumerate([0,1,.47,.66,.19,.12,.11,.06]))
         voice=np.tanh(1.3*vocal)*shape(t,4,1.9)
+        if dark:
+            # Irregular gating, reversed pickups and a dim octave ghost.
+            voice*=.76+.24*np.tanh(3*sin(2*pi*t/beat*2))
+            layer(at+offset+.03,low(sin(p*.5)*shape(t,5,1.5),720),.042,.45)
         layer(at+offset,voice,.068+.035*energy,.28*sin(offset))
         layer(at+offset-.5,voice[::-1],.031,-.65)
     for k in range(32):
         t=time(1.75)
-        n=tones[[1,2,0,3,1,0,2,3][k%8]]+12
+        n=tones[[1,2,0,3,1,0,2,3][k%8]]+(0 if dark else 12)
         p=phase(n,t,.055*sin(22*t))
         pulse=sin(p+.63*sin(2*p))+.24*signal.square(p,.32)
-        layer(at+k*.5,low(pulse,1500)*shape(t,80,15)*exp(-6*t),.053*energy,.72*sin(k*1.65))
+        layer(at+k*.5,low(pulse,790 if dark else 1500)*shape(t,80,15)*exp(-6*t),.053*energy,.72*sin(k*1.65))
     for k in range(16):
         t=time(1)
-        p=2*pi*(49*t+1.4*(1-exp(-48*t)))
-        if k%2==0 or energy>.55:
+        p=2*pi*((43 if dark else 49)*t+1.4*(1-exp(-48*t)))
+        if k%2==0 or energy>.55 or (dark and block!=5):
             layer(at+k,sin(p)*exp(-9*t)*shape(t,460,50),.43*energy,0,True)
         if k%4==2 and energy>.37:
             noise=rng.standard_normal(len(t))
@@ -88,6 +118,6 @@ for ch in range(2):
     room[:len(ir)-1,ch]+=.63*rev[length:]
 cycle=(np.arange(length)*192/length)%1
 pump=(1-.42*exp(-cycle*5)-.42*exp(-(1-cycle)*68))[:,None]
-out=np.tanh(1.85*(room*pump+close))*.94
+out=np.tanh((1.55 if dark else 1.85)*(room*pump+close))*.94
 print('RMS',np.mean(out**2)**.5,'Peak',abs(out).max(),'Loop delta',abs(out[-1]-out[0]))
-write('afterimage.wav',sr,(32767*out).astype('int16'))
+write('underpass.wav' if dark else 'afterimage.wav',sr,(32767*out).astype('int16'))
