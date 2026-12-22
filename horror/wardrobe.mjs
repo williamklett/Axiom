@@ -4,7 +4,7 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 const {sin,cos,PI}=Math
 // Horizontal sections [height, half-width, half-depth, forward offset,
 // lateral offset]. A continuous seam runs up the back of each garment.
-function cut(rows,folds=0,seed=0,sides=24){
+export function cut(rows,folds=0,seed=0,sides=24){
  const g=new T.PlaneGeometry(1,1,sides,rows.length-1)
  const p=g.attributes.position
  for(let j=0;j<rows.length;j++){
@@ -20,7 +20,7 @@ function cut(rows,folds=0,seed=0,sides=24){
  return g
 }
 
-function wetFabric(color,map,gloss=.17){
+export function wetFabric(color,map,gloss=.17){
  const m=new T.MeshPhongMaterial({color,side:T.DoubleSide,bumpMap:map,bumpScale:.019,
   specular:new T.Color().setScalar(gloss*.08),shininess:24})
  m.onBeforeCompile=shader=>{

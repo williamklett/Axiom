@@ -1,3 +1,4 @@
+import * as census from './census.mjs'
 // Horror layer. Lives beside island.js so the two can change independently.
 // island.js builds one context object and calls update() once per frame.
 //
@@ -69,17 +70,18 @@ export function initHorror(ctx){
   onStage:()=>stage.by}
  const live=[]
  let take=0
- for(const [name,mod] of Object.entries({places,entities,chase,sea,sounder,living,zones,weird,anomalies,missions,voices,ambience,tape,score,space})){
+ for(const [name,mod] of Object.entries({places,entities,chase,sea,sounder,census,living,zones,weird,anomalies,missions,voices,ambience,tape,score,space})){
   try{live.push({name,inst:mod.create(ctx)})}
   catch(e){console.warn('horror/'+name+' failed to start',e)}
  }
  // pace(): speed multiplier for a step from (x,z) in unit direction (dx,dz).
  // island.js multiplies the player's step by it, so space can stretch.
  const warp=live.find(m=>m.name==='space')
- return {sheltered:(x,z)=>ctx.shared.indoors?.(x,z),pace(x,z,dx,dz){
+ return {lid:()=>ctx.shared.lid||0,sheltered:(x,z)=>ctx.shared.indoors?.(x,z),pace(x,z,dx,dz){
   if(!warp||warp.off||!warp.inst.pace)return 1
   try{const k=warp.inst.pace(x,z,dx,dz);return k>.05&&k<4?k:1}catch(e){warp.off=true;return 1}
  },update(s){
+  ctx.shared.lid=0;ctx.aperture.z=0
   // After the first lighting the lamp fails and the errands begin: the island is dangerous again.
   if(ctx.shared.lampFailed)s={...s,won:false}
   if(s.take!==take){take=s.take;ctx.shared.safeUntil=s.elapsed+60}
