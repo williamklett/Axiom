@@ -14,6 +14,7 @@
 //
 // HOW TO GET OUT OF A GRAB: sprint inland (hold Shift, run away from the sea)
 // for TUNE.grab.escape seconds in total. The coils slacken as you do it.
+// Speeds are set against the walker in footing.mjs: walk 1.88 m/s, sprint 4.85.
 const TUNE={
  shore:{level:.04,open:-.3,rays:24,step:1.5,reach:42,every:.2,ease:4},
  attention:{
@@ -21,7 +22,7 @@ const TUNE={
   gain:.025,              // per second in the band, torch on, walking
   dark:.5,                // x this with the torch off
   seaward:2.2,facing:.35, // x this with the torch on and pointed at the sea (dot > facing)
-  running:1.6,runSpeed:5, // x this above runSpeed m/s
+  running:1.6,runSpeed:2.8, // x this above runSpeed m/s
   wet:.3,                 // added per second while standing on the wet sheet
   fall:.018,              // lost per second outside the band
   threat:.8,threatFrom:.3},
@@ -40,14 +41,15 @@ const TUNE={
  probe:{at:.6,band:8,nose:2.6,feel:[4,6.5],draw:2.4,again:[7,14],reach:5.5,memory:1.5,keep:1.5,flinch:1.1},
  hunt:{at:1,band:6,limit:9,grace:45,after:.3,
   come:[1.7,2.5],stalk:[2.7,4.8],again:[1.7,2.8],   // seconds; 'stalk' starts as it breaks the surface
-  lead:[.6,1],follow:8,offshore:8,depth:3,side:4.5,
+  lead:[.6,1],follow:5.5,offshore:8,depth:3,side:4.5,
   feint:.35,feintBeside:[2.6,3.6],rest:[.8,1.6],    // rest: from the false slap to the true strike's release
   rear:.55,patience:2.6,persist:.4,strikes:3,hold:.95,sink:3.2,
   weights:{sweep:.35,lash:.35,grab:.3}},
- sweep:{time:1.25,arc:1.2,inland:8},
- lash:{fall:[.26,.5],width:1.25,past:1.3},
- grab:{reach:2.3,speed:6.4,catch:1.15,settle:.45,time:3,slowest:1.1,fastest:4.5,
+ sweep:{time:1.5,arc:1.2,inland:6},
+ lash:{fall:[.26,.5],width:1.05,past:1.2},
+ grab:{reach:2.3,speed:4.3,catch:1.05,settle:.45,time:3,slowest:.8,fastest:3,
   escape:1.2,             // seconds of sprinting inland, in total, that frees the player
+  sprint:2.4,             // m/s of the player's own that counts as sprinting without Shift
   walk:.15,run:.42,       // how much of the player's own step still counts while held
   tight:.6,loose:1.25,longest:7},
  second:{from:3,beside:[9,13],offshore:6},
@@ -877,8 +879,8 @@ export function create(ctx){
  function choose(){
   if(state.force)return state.force
   const along=abs(vx*-sz+vz*sx),w={...H.weights}
-  if(along>3)w.sweep*=1.5
-  if(hypot(vx,vz)<1)w.grab*=1.5
+  if(along>1.8)w.sweep*=1.5
+  if(hypot(vx,vz)<.6)w.grab*=1.5
   if(covered()){w.sweep*=.15;w.lash*=.8}
   if(sd>6.5)w.sweep*=.4
   if(w[kind])w[kind]*=.45
@@ -1021,7 +1023,7 @@ export function create(ctx){
    // Low and flat along the beach, the tip trailing behind the elbow.
    const e=smooth(-.12,1,at/TUNE.sweep.time),a=from*TUNE.sweep.arc*(2*e-1.05),l=offshore+TUNE.sweep.inland-.6,c=cos(a),q=sin(a)
    const x=D.rx+(D.nx*c-D.nz*q)*l,z=D.rz+(D.nz*c+D.nx*q)*l
-   D.limp=0;D.slick=.96;aim(x,max(0,ground(x,z))+.45,z,30,2.7,.13,.86);bow(-from);D.wave=.15;wantCurl=.3
+   D.limp=0;D.slick=.96;aim(x,max(0,ground(x,z))+.4,z,30,2.7,.13,.86);bow(-from);D.wave=.15;wantCurl=.3
    tension=.9;mix.slither=1;mix.creak=.3;touch=struck?null:feel
    if(at>=span)go('hold',H.hold*.8)
   }else if(p==='reach'){
@@ -1089,7 +1091,7 @@ export function create(ctx){
  function hold(s){
   const dt=s.dt,speed=hypot(ownX,ownZ)/max(dt,1e-4),inland=-(ownX*shore.nx+ownZ*shore.nz)/max(dt,1e-4)
   // Sprinting is Shift, or simply that speed: some ground is slower than it looks.
-  const sprint=speed>.8&&inland>speed*.5&&(shift||speed>5)
+  const sprint=speed>.6&&inland>speed*.5&&(shift||speed>G.sprint)
   if(sprint)state.freed+=dt
   slack+=((sprint?.45:0)+.55*clamp(state.freed/G.escape)-slack)*(1-exp(-7*dt))
   const taut=smooth(0,G.settle,at)

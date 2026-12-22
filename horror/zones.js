@@ -5,16 +5,16 @@
 //   THE KNOLLS    never do one thing for too long.  Light walks through the grass, in time.
 // Breaking a law fills that zone's own meter; obeying drains it. Only ctx.kill() ends a take.
 // This module also moves the player: a wind along the dune's crest carries whoever runs west with it.
-import {PLACES} from './places.js'
+import * as sites from './places.js'
 const {sin,cos,hypot,atan2,PI,max,min,abs,floor}=Math,TAU=2*PI
 
 // Seconds, metres, metres per second, degrees where named so.
 export const TUNE={
  grace:45,settle:2.5,drain:2,          // quiet start of a take; time inside before a law bites; recovery rate
- moving:1,                             // the base game's own line between still and moving
+ moving:.5,                            // slower than this is resting (backing uphill is only .9)
  deaths:2,learned:30,                  // deaths that earn a clearer tell; seconds survived that end it for good
  head:{kill:4.5,back:100,stones:15,gap:3.3,tufts:150,rags:16},
- bowl:{kill:4,lanterns:34,gutter:2.6,relight:22},
+ bowl:{kill:4,lanterns:34,gutter:2.6,relight:22,refuge:2.5},
  dune:{kill:4.5,below:.5,from:41,to:53,row:3.3,step:1.7,wind:4}, // a run is 4.85 m/s; the wind is added to it
  // The ground pulses every 3 s, not 4: the north knolls lie under the tower's law, which
  // kills after 3.6 s of rest, so a 4 s beat would have taught players to die there.
@@ -25,7 +25,7 @@ export const TUNE={
 // Ellipses {x,z,rx,rz}; the dune is a piece of a ring about the origin {from,to (metres),mid,half (radians)}.
 export const ZONES=[
  {name:'The Head',x:8,z:-57,r:20,rx:20,rz:13,rule:'Face the sea (north). Your back to it erases you.'},
- {name:'The Bowl',x:36,z:44,r:12.5,rx:12.5,rz:12.5,rule:'No light. The torch must be off.'},
+ {name:'The Bowl',x:36,z:44,r:12.5,rx:12.5,rz:12.5,rule:'No light. The torch must be off, except inside the shack.'},
  {name:'The Long Dune',x:-35,z:32.8,r:21,from:36,to:61,mid:2.39,half:.34,rule:'Stay below the skyline. The crest erases you.'},
  {name:'The East Knolls',x:51,z:2,r:19,rx:13,rz:19,rule:'Alternate. Never move or rest for more than 4 s.'}
 ]
@@ -57,7 +57,7 @@ export function create(ctx){
  const menu=document.querySelector?.('dialog')
 
  // ---------- Where things may stand ----------
- const small=PLACES.filter(p=>p.r<=6)              // other people's buildings; big ruins are covered by blockers
+ const small=(sites.PLACES??[]).filter(p=>p.r<=6)              // other people's buildings; big ruins are covered by blockers
  function clear(x,z,pad,low=.4){
   if(ground(x,z)<low)return false
   for(const [a,b,r] of blockers)if(hypot(x-a,z-b)<r+pad)return false
@@ -172,6 +172,9 @@ export function create(ctx){
  }
  // With the torch off, the whole bowl is a hiding place. r is 0 until then.
  const dark={x:ZONES[BOWL].x,z:ZONES[BOWL].z,r:0};ctx.shared?.hides?.push(dark)
+ // The shack on the floor is under a roof, and exempt: the one place down here where a light is allowed.
+ const shack=(sites.PLACES??[]).find(p=>p?.name==='shack')
+ const roofed=()=>!!shack&&hypot(player.x-shack.x,player.z-shack.z)<TUNE.bowl.refuge
  let flame=1
  function gutter(s){
   const d=hypot(player.x-lamp.x,player.z-lamp.z),Z=ZONES[BOWL]
@@ -332,14 +335,14 @@ export function create(ctx){
  const back=cos(TUNE.head.back*PI/180)
  function breaks(i,s){
   if(i===HEAD)return cos(s.yaw)<back               // forward is (-sin yaw, -cos yaw), so cos yaw is how much you face north
-  if(i===BOWL)return !!torch.visible
+  if(i===BOWL)return !!torch.visible&&!roofed()
   if(i===DUNE)return player.y>skyline(player.x,player.z)
   return rhythm(s.speed>TUNE.moving,s.dt)
  }
  const zones=ZONES.map(()=>({meter:0,dwell:0,time:0,deaths:0,learned:false,help:0}))
  let take=null,quiet=0,since=0,at=-1
  function reset(s){
-  // index.js gives hunters 45 s of truce; these laws bite sooner, but honour any later extension (missions' black cards).
+  // TUNE.grace covers the ordinary truce at the start of a take; later extensions (missions' black cards) are honoured too.
   take=s.take;since=s.elapsed;quiet=ctx.shared?.safeUntil??0
   for(const z of zones)z.meter=z.dwell=z.time=0
   beat.held=beat.other=0;lamp.out=lamp.wait=0

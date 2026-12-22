@@ -626,10 +626,6 @@ export function create(ctx){
    const pic=flat(.36,.36,pixels(16,16,[...stare,...pupils(4,11),...grin]))
    return {pic,parts:[pic],alts:[{make:()=>pixels(16,16,[...stare,...pupils(3,10),...grin]),text:'it has looked away'},{make:()=>pixels(16,16,stare),text:'it has shut its mouth and gone blind'}]}
   },kinds:['swap']},
-  {id:'sunk',type:'pixel',name:'the figure in the sand',x:-38,z:29,rad:.35,steep:.8,facing:true,shade:[.3,.2],pads:[[0,.16]],make:()=>{
-   const pic=flat(.62,1.24,pixels(12,24,[...body,...armsDown]));pic.position.y=-.86
-   return {pic,parts:[pic],alts:[{make:()=>pixels(12,24,[...body,...armsUp]),text:'it has got its arms free'}]}
-  },kinds:['swap','swap','moved','missing']},
   {id:'hatch',type:'stuck',name:'the very small door',x:-22,z:-46,high:.12,upright:true,make:()=>{
    const pic=flat(.2,.34,pixels(14,24,hatch))
    return {pic,parts:[pic],alts:[{make:()=>pixels(14,24,[hatch[0],'#030303 2 2 10 22','#8d877a 4 9 1 1','#8d877a 7 9 1 1','#5c3a28 11 2 1 22']),text:'it is open, and occupied'}]}
@@ -814,7 +810,7 @@ export function create(ctx){
   if(p.type==='ring')trodden(it.x,it.z,2.15,it.pairs.map(o=>[o.position.x,o.position.z]))
  }
  const byId=id=>items.find(i=>i.id===id)
- const tv=byId('tv'),machine=byId('vending'),swinging=byId('swing'),line=byId('raincoats'),phone=byId('telephone'),bike=byId('bicycle'),pane=byId('mirror'),robe=byId('wardrobe'),sunk=byId('sunk')
+ const tv=byId('tv'),machine=byId('vending'),swinging=byId('swing'),line=byId('raincoats'),phone=byId('telephone'),bike=byId('bicycle'),pane=byId('mirror'),robe=byId('wardrobe')
  const rings=items.filter(i=>i.type==='ring'),shoes=byId('shoes'),chairs=byId('chairs'),fridge=byId('fridge'),cot=byId('bed'),table=byId('table'),doorway=byId('frame')
  if(bike){bike.start={...bike.home};bike.home.ry=bearing(bike.home);bike.goal=goal();pose(bike)}
  // Wide open, the wardrobe hides whoever stands before it.
@@ -928,19 +924,16 @@ export function create(ctx){
  }
  // The front wheel points at whatever still has to be done.
  function goal(){let best=ctx.door,far=1e9;for(const r of ctx.relays)if(!r.on){const d=hypot(r.x-bike.home.x,r.z-bike.home.z);if(d<far){far=d;best=r}}return best}
- const bearing=p=>{const g=goal();return atan2(-(g.z-p.z),g.x-p.x)}
+ function bearing(p){const g=goal();return atan2(-(g.z-p.z),g.x-p.x)}
  function newTake(){
   endEvent()
   for(const a of active)if(a.copy)scene.remove(a.copy)
   for(let i=items.length;i<slots;i++)contact(i,0,0,0,0,0)
-  begun=-1
   grow()
   for(const it of items)restore(it)
   prints.visible=false;tvReads=spinning=offHook=wide=gape=false;chorus=null;active=[];wait=between(35,70)
   if(robe)robe.ajar=.12
   hangUp()
-  // Every take it has climbed a little further out.
-  if(sunk)sunk.pic.position.y=min(-.3,-.86+.07*(take-1))
   if(take>1){
    const pool=items.filter(i=>!last.includes(i.id)),used=new Set()
    for(let n=3+floor(Math.random()*3);n>0&&pool.length;n--){
@@ -993,79 +986,123 @@ export function create(ctx){
 
  // ---------- ambient events, one at a time, far apart ----------
  let event=null,wait=60
- // Whoever it is, they are wearing one of the raincoats off the line.
+ // Only ever seen in the mirror.
  const stranger=new T.Group()
  {const c=new T.Mesh(coat,paint),b=new T.Mesh(boots,paint);c.position.y=1.55;stranger.add(c,b)}
  stranger.visible=false;scene.add(stranger)
- function endEvent(){event=null;stranger.visible=false;wait=between(50,120)}
- // Is a figure standing at x,z visible from the knees up over the terrain?
- function overDunes(x,z){
-  const a=player.y+1.6,b=ground(x,z)+.5
-  for(let t=.1;t<.97;t+=.05)if(ground(player.x+(x-player.x)*t,player.z+(z-player.z)*t)>a+(b-a)*t)return false
-  return true
- }
- const starts={
-  // Everything of one kind has turned towards you.
-  turn(){
-   const kind=pick(['machines','rooms']),set=items.filter(i=>i.set===kind&&!i.busy&&i.id!=='mirror')
-   return set.length>1&&{set,done:new Set(),age:0,until:between(30,50)}
-  },
-  // One raincoat has left the line and is standing at the edge of the fog.
-  edge(){
-   if(line&&(line.seen||line.busy))return
-   const d=max(20,min(32,.6/(scene.fog?.density||.014)))
-   for(let i=0;i<30;i++){
-    const t=between(0,2*PI),x=player.x+sin(t)*d,z=player.z+cos(t)*d
-    if(ground(x,z)<.3||visible(x,z,1)||blockers.some(b=>hypot(x-b[0],z-b[1])<b[2]+.6))continue
-    const w=ctx.tower,tx=w.x-player.x,tz=w.z-player.z,on=tx*sin(t)+tz*cos(t)
-    if(on>0&&abs(tx*cos(t)-tz*sin(t))<5)continue // hidden behind the lighthouse
-    if(!overDunes(x,z))continue
-    stranger.position.set(x,ground(x,z)-.03,z);stranger.visible=true
-    return {x,z,set:[],age:0,until:60}
-   }
-  }
- }
+ function endEvent(){event=null;wait=between(50,120)}
  const goHome=i=>{if(!i.seen&&!visible(i.home.x,i.home.z,i.rad)&&reach(i.home.x,i.home.z)>i.rad+2){pose(i);reshade();return true}}
- const runs={
-  turn(e){
-   for(const i of e.set)if(!e.done.has(i)&&!i.seen&&i.far>i.rad+2.5){
-    pose(i,i.x,i.z,atan2(player.x-i.x,player.z-i.z));e.done.add(i);reshade()
-   }
-  },
-  edge(e){
-   stranger.rotation.y=atan2(player.x-e.x,player.z-e.z)
-   if(reach(e.x,e.z)<15||(e.age>e.until&&!visible(e.x,e.z,1)))endEvent()
-  }
- }
+ // Everything of one kind turns towards you, each while you are not looking at it.
  function ambient(s){
   if(!event){
    if((wait-=s.dt)>0)return
-   const kind=pick(['turn','edge']),e=starts[kind]()
-   if(e){event=e;event.kind=kind}else wait=8
+   const kind=pick(['machines','rooms']),set=items.filter(i=>i.set===kind&&!i.busy&&i.id!=='mirror')
+   if(set.length>1)event={kind,set,done:new Set(),age:0,until:between(30,50)};else wait=8
    return
   }
   event.age+=s.dt
-  // When it is over, everything slips back the same way: behind you.
-  if(event.set.length&&event.age>event.until){
+  if(event.age>event.until){ // it all slips back the same way: behind you
    for(let i=event.set.length-1;i>=0;i--)if(goHome(event.set[i]))event.set.splice(i,1)
    if(!event.set.length)endEvent()
-  }else runs[event.kind](event)
+  }else for(const i of event.set)if(!event.done.has(i)&&!i.seen&&i.far>i.rad+2.5){
+   pose(i,i.x,i.z,atan2(player.x-i.x,player.z-i.z));event.done.add(i);reshade()
+  }
+ }
+
+ // How hunted the island is, 0..1, smoothed. Several things here give it away.
+ let hunted=0
+ function listen(s){
+  const h=ctx.shared,now=max(h?.threat||0,h?.onStage?.()?.5:0)
+  hunted+=(min(1,now)-hunted)*min(1,s.dt*(now>hunted?1.6:.5))
+ }
+
+ // ---------- the swing ----------
+ const rock={phase:0,amp:0,want:0,until:0,next:30,stopping:false,gone:0,unseen:0}
+ function stillSwing(s){rock.amp=0;rock.stopping=false;rock.next=s.elapsed+between(35,100);swinging.seat.rotation.x=0;swinging.girl.visible=false}
+ function push(s,girl=false){
+  rock.want=between(.3,.5);rock.until=s.elapsed+between(15,34);rock.stopping=false;rock.gone=0;rock.unseen=0;rock.amp=max(rock.amp,.02)
+  if(!girl)return
+  // Whichever way you came, she has her back to you.
+  const side=(player.x-swinging.x)*sin(swinging.ry)+(player.z-swinging.z)*cos(swinging.ry)
+  swinging.girl.rotation.y=side>0?PI:0;swinging.girl.userData.side=sign(side)||1
+  swinging.girl.visible=true;rock.amp=rock.want;rock.until=s.elapsed+55
+ }
+ function swingSet(s){
+  if(!swinging)return
+  const it=swinging,sh=ctx.shared,g=it.girl
+  if(rock.amp<=0){
+   if(s.elapsed>rock.next&&it.group.visible)push(s,s.elapsed-begun>120&&Math.random()<.2&&it.far>12&&(!it.seen||it.far>24))
+   if(sh)sh.masked=false
+   return
+  }
+  const before=sin(rock.phase)
+  rock.phase+=s.dt*1.95*(1+.75*hunted)
+  rock.amp+=(rock.want-rock.amp)*min(1,s.dt*.45)
+  const now=sin(rock.phase)
+  it.seat.rotation.x=rock.amp*now
+  if(g.visible){
+   rock.unseen=it.seen?0:rock.unseen+s.dt
+   const side=(player.x-it.x)*sin(it.ry)+(player.z-it.z)*cos(it.ry)
+   if(it.far<9||rock.unseen>2||side*g.userData.side<.2){g.visible=false;rock.gone=s.elapsed;rock.until=s.elapsed+between(3.5,6)}
+  }
+  if(s.elapsed>rock.until)rock.stopping=true
+  // Not a slowing down. It stops.
+  if(rock.stopping&&before*now<=0){stillSwing(s);return}
+  // Under the creak you cannot be heard.
+  if(sh){sh.masked=it.far<15;if(sh.masked)sh.threat=max(0,(sh.threat||0)-s.dt*.4)}
+ }
+
+ // ---------- the raincoat line ----------
+ // Read only: the Waver is found by its coat, and is abroad while it is drawn whole.
+ let waver=null,sought=false,abroad=false,soaked=false
+ const wet=paint.clone();wet.onBeforeCompile=paint.onBeforeCompile;wet.color.set(0x7c8079);wet.specular.set(0x9fb0b2)
+ function coats(s){
+  if(!line)return
+  if(!sought){sought=true;for(const o of scene.children)if(o.isGroup&&!waver)o.traverse(m=>{if(!waver&&m.isMesh&&m.material.color?.getHex?.()===0x6f5c1c)waver={root:o,body:m.parent===o?m:m.parent}})}
+  if(waver&&waver.root.visible){
+   if(waver.body.visible)abroad=true
+   else if(abroad){abroad=false;soaked=true} // it burst
+  }
+  const c=line.coats[4]
+  if(!line.seen){
+   if(c.visible===abroad){c.visible=!abroad;reshade()}
+   if(abroad)soaked=false
+   c.material=soaked?wet:paint
+  }
+  line.drops.visible=soaked&&c.visible
+  if(line.drops.visible){const t=s.elapsed*.9%1,bottom=ground(line.x+cos(line.ry)*line.dripX,line.z-sin(line.ry)*line.dripX)-line.group.position.y;line.drops.position.set(line.dripX+.09*sin(floor(s.elapsed*.9)*2.4),line.hem+(bottom-line.hem)*t*t,.1)}
+  if(line.far<45)for(let i=0;i<5;i++){
+   const r=line.coats[i].rotation
+   r.x=.05*sin(s.elapsed*1.1+i*.7);r.y=.09*sin(s.elapsed*.6+i*1.9)
+  }
  }
 
  // ---------- the telephone ----------
  // It rings once you have been near it and left, and now and then to be found.
- let ringing=0,known=false,quiet=40
- function hangUp(){ringing=0;known=false;quiet=-1}
+ // Answer it, by standing there, and your own footsteps come out of it, late. There is one too many.
+ let ringing=0,known=false,quiet=40,answered=0,heardAt=0,walked=0,lastX=0,lastZ=0,stepHead=0,stepTail=0,still=0,owed=false
+ const steps=new Float64Array(32),delay=2.6
+ function hangUp(){ringing=0;known=false;quiet=-1;answered=0;stepHead=stepTail=0;owed=false}
  function exchange(s){
   if(!phone)return
   if(quiet<0)quiet=s.elapsed+between(20,45)
+  const moved=hypot(player.x-lastX,player.z-lastZ);lastX=player.x;lastZ=player.z
+  if(answered){
+   if(moved<2)walked+=moved
+   still=moved>.004?0:still+s.dt
+   if(walked>.78){walked=0;steps[stepHead++%32]=s.elapsed+delay;owed=true}
+   if(still>1.5&&owed&&stepTail===stepHead){owed=false;steps[stepHead++%32]=s.elapsed+1.3}
+   while(stepTail<stepHead&&steps[stepTail%32]<=s.elapsed){if(stepHead-stepTail<32)tread(s);stepTail++}
+   if(s.elapsed-answered>45||phone.far>34)answered=0
+  }
   const here=phone.group.visible&&!offHook
   if(ringing){
-   if(!here||phone.far<2.6||s.elapsed-ringing>26){ringing=0;known=false;quiet=s.elapsed+(phone.far<2.6?between(25,50):between(70,130))}
+   if(phone.far<2.6&&here){answered=s.elapsed;walked=still=0;stepHead=stepTail=0;owed=false}
+   if(!here||phone.far<2.6||s.elapsed-ringing>26){ringing=0;known=false;quiet=s.elapsed+(phone.far<2.6?between(60,90):between(70,130))}
    return
   }
-  if(phone.far<7)known=true
-  if(!here||s.top)return
+  if(phone.far<7&&!answered)known=true
+  if(!here||answered||s.top)return
   if(known?phone.far>11&&!phone.seen:s.elapsed>quiet&&phone.far>14&&phone.far<48)ringing=s.elapsed
  }
 
@@ -1076,7 +1113,7 @@ export function create(ctx){
   if(!tv||tv.far>30||!tv.seen||s.elapsed-shown<.12)return
   shown=s.elapsed
   // Fine grain at constant average brightness, so it shimmers but never flashes.
-  const d=snow.data,low=tvReads?14:52,span=tvReads?34:86
+  const d=snow.data,low=tvReads?14:46,span=tvReads?34:80
   for(let i=0;i<d.length;i+=4)d[i]=d[i+1]=d[i+2]=low+Math.random()*span
   sg.putImageData(snow,0,0)
   if(tvReads){
@@ -1084,51 +1121,258 @@ export function create(ctx){
    sg.fillStyle='#d6e6d2';sg.textAlign='center'
    sg.font='9px monospace';sg.fillText('LOOKING',32,16)
    sg.font='bold 14px monospace';sg.fillText(compass[round(deg/45)%8]+' '+String(deg).padStart(3,'0'),32,33)
+  }else{ // a scratch on the tube for each change nobody has noticed
+   let n=0;for(const a of active)if(a.on&&!a.found)n++
+   sg.fillStyle='#d9e2da';for(let i=0;i<n;i++)sg.fillRect(12+i*8,15+i%2,2,18)
   }
   glass.needsUpdate=true
  }
 
- // ---------- sound: a hum, a hiss, a bell, a small yes ----------
- let ac,hum,hiss,bell,tone
+ // ---------- standing in the ring ----------
+ // From the middle, and from nowhere else, a thread of light stands on every changed thing.
+ const threads=new T.InstancedMesh((()=>{
+  const g=new T.CylinderGeometry(.05,.16,46,7,6,true).translate(0,22.6,0),p=g.attributes.position,c=[]
+  for(let i=0;i<p.count;i++){const v=(1-p.getY(i)/46)**1.6;c.push(v,v,v)}
+  g.setAttribute('color',new T.Float32BufferAttribute(c,3));return g
+ })(),new T.MeshBasicMaterial({color:0xbfd8cf,vertexColors:true,transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,fog:false}),12)
+ threads.frustumCulled=false;threads.visible=false;scene.add(threads)
+ function hang(){
+  let n=0
+  const at=(x,z)=>{if(n>=12)return;prop.position.set(x,ground(x,z),z);prop.quaternion.identity();prop.scale.setScalar(1);prop.updateMatrix();threads.setMatrixAt(n++,prop.matrix)}
+  for(const a of active)if(a.on&&!a.found){at(a.it.x,a.it.z);if(a.copy)at(a.cx,a.cz)}
+  if(chorus&&!chorus.found)for(const i of chorus.set)at(i.x,i.z)
+  threads.count=n;threads.instanceMatrix.needsUpdate=true
+ }
+ function vigil(s){
+  if(!shoes)return
+  const inside=hypot(player.x-shoes.x,player.z-shoes.z)<.85&&!s.top
+  if(inside&&s.speed<1){if(shoes.stood<5&&(shoes.stood+=s.dt)>=5)hang()}
+  else if(!inside)shoes.stood=0
+  const open=inside&&shoes.stood>=5?1:0,flip=shoes.flip+max(-s.dt*.8,min(s.dt*.45,open-shoes.flip)),m=threads.material
+  if(flip!==shoes.flip){ // every pair turns its back on you
+   shoes.flip=flip
+   const turn=smooth(0,1,flip)*PI
+   for(let k=0;k<=shoes.count;k++){
+    const o=k<shoes.count?shoes.pairs[k]:shoes.spare
+    if(!o.visible||k===shoes.count||shoes.mode==='outward'&&k===shoes.odd)continue
+    tilt(o,shoes.x+o.position.x,shoes.z+o.position.z,o.userData.ry+(k%2?turn:-turn))
+   }
+  }
+  m.opacity+=(open*.34-m.opacity)*min(1,s.dt*(open?.9:3));threads.visible=m.opacity>.004
+ }
+
+ // ---------- the photographer ----------
+ // Once in a while something takes your picture. That is all that is known about it.
+ const lens='#0a0d10'
+ function eyepiece(k,z){ // a small old camera lens looking along +z
+  k.put(rod(.06,.05,.066,18),'#7a683c',[0,0,z,PI/2],1,.2);k.put(new T.TorusGeometry(.05,.009,8,20),'#a08a52',[0,0,z+.027],1);k.put(new T.SphereGeometry(.05,16,8,0,2*PI,0,PI*.5).scale(1,.45,1),lens,[0,0,z+.012,PI/2],1)
+ }
+ const models=(()=>{
+  const list={}
+  { // a knot in a trunk
+   const shut=kit(0),open=kit(0)
+   for(const k of [shut,open]){for(const [a,b] of [[.1,.026],[.072,.016]])k.put(new T.TorusGeometry(a,b,7,14).scale(.86,1.15,1),'#4a4037',[0,0,.02],.05);k.put(new T.CircleGeometry(.075,14),'#060505',[0,0,.018],0)}
+   eyepiece(open,.03);list.tree={open:open.mesh(),shut:shut.mesh(),h:0}
+  }
+  { // sitting against a rock in everything they own
+   const cloth='#3d3a33',other='#4a3f34',heap=kit(.3),k=kit(.3)
+   const blanket=(q,tall)=>q.put(loft(9,22,(i,j)=>{const v=i/8,t=j/22*2*PI,w=(1-v**2.2)*(1+.09*sin(t*5+v*4)+.05*sin(t*9));return [sin(t)*(.46*w+.05),tall*v-.05,cos(t)*(.44*w+.04)-.04,.75+.25*sin(t*5+v*4+1)]},true),cloth,[],.05)
+   blanket(heap,.42);heap.put(pipe([[-.3,.16,.1],[-.05,.38,.16],[.24,.2,.22],[.38,.05,.3]],.085,14,8),other,[],.05);heap.put(new T.SphereGeometry(.13,12,8).scale(1.2,.5,1),'#2b2a28',[.05,.42,.02,.3],.05)
+   blanket(k,.86)
+   for(const s of [-1,1]){
+    k.put(pipe([[s*.13,.2,.1],[s*.2,.47,.36],[s*.17,.1,.55]],.088,12,8),other,[],.05);k.put(new T.SphereGeometry(.075,10,8).scale(.8,.7,1.5),'#1c1a18',[s*.17,.045,.6],.2)
+    k.put(pipe([[s*.22,.74,.02],[s*.33,.56,.2],[s*.12,.87,.3]],.055,12,8),cloth,[],.05);k.put(new T.SphereGeometry(.042,9,7),'#6d5c4e',[s*.095,.9,.31],.1)
+   }
+   k.put(new T.SphereGeometry(.115,14,12).scale(.9,1.12,1),'#6d5c4e',[0,.95,.08],.1);k.put(loft(6,16,(i,j)=>{const v=i/5,t=j/16*2*PI,w=1-.55*v*v;return [sin(t)*.13*w,.98+v*.15,.07+cos(t)*.135*w,.8+.2*sin(t*8)]},true),'#2b2d2f',[],.05)
+   k.put(new T.SphereGeometry(.1,12,9).scale(.85,1,.7),'#4b463f',[0,.86,.12],.05)
+   k.put(box(.17,.11,.07,.012),'#151515',[0,.93,.29],.6);k.put(box(.15,.022,.072,.005),'#8b8d88',[0,.99,.29],1);k.at(0,.925,.3);eyepiece(k,.045);k.at()
+   k.put(rod(.055,.02,.035,14),'#a9aaa4',[.14,1.02,.29,PI/2],1)
+   list.man={open:k.mesh(),shut:heap.mesh(),h:.95}
+  }
+  { // a flower, taller than you
+   const bloom=k=>{k.put(pipe([[0,-.1,0],[.05,.5,.03],[-.03,1.1,-.02],[0,1.52,.05]],.013,18,6),'#3d4a35',[],.3);for(const [y,s] of [[.35,1],[.62,-1],[.9,1]])k.put(loft(7,5,(i,j)=>{const v=i/6,u=j/2-1;return [s*(.02+v*.34),y+.16*sin(v*2.4)-.02*u*u,-s*u*.045*sin(PI*min(1,v*1.02))]}),'#43523a',[],.3)}
+   const petal=(k,a,openness)=>{const c=cos(a),n=sin(a);for(const d of [0,1])k.put(loft(8,5,(i,j)=>{const v=i/7,u=((d?j:4-j)/2-1)*.048*sin(PI*(.12+.86*v)),out=openness?.04+.2*v:.035+.03*sin(PI*v),fwd=openness?.03*sin(PI*v)-.05*v*v:.22*v;return [c*out-n*u,1.54+n*out+c*u,.07+fwd+(d?.003:0),.7+.3*v]}),'#c9c1ae',[],.2)}
+   const open=kit(.4),shut=kit(.4);bloom(open);bloom(shut)
+   for(let i=0;i<11;i++){petal(open,i*2*PI/11,1);petal(shut,i*2*PI/11,0)}
+   open.at(0,1.54,.05);eyepiece(open,.02);list.flower={open:open.mesh(),shut:shut.mesh(),h:1.54}
+  }
+  for(const m of Object.values(list)){m.group=new T.Group();m.group.add(m.open,m.shut);m.group.visible=m.open.castShadow=m.shut.castShadow=false;scene.add(m.group)}
+  return list
+ })()
+ const [glowC,gg]=board(64,64),soft=gg.createRadialGradient(32,32,0,32,32,32)
+ soft.addColorStop(0,'rgba(255,255,255,1)');soft.addColorStop(.18,'rgba(250,252,255,.55)');soft.addColorStop(1,'rgba(240,246,255,0)');gg.fillStyle=soft;gg.fillRect(0,0,64,64)
+ const bloom=new T.Sprite(new T.SpriteMaterial({map:printed(glowC),transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,fog:false}));bloom.visible=false;scene.add(bloom)
+ const trunks=blockers.filter(b=>b[2]===.32&&!own.has(b)),boulders=blockers.filter(b=>b[2]>.5&&b[2]<1.6&&!own.has(b))
+ const shot={calm:0,next:0,taken:false,kind:null,at:0,looked:false,frames:0,shownFrames:0}
+ function unobstructed(x,z){
+  const dx=x-player.x,dz=z-player.z,l=dx*dx+dz*dz,eye=player.y+1.6,end=ground(x,z)+1.1
+  for(const b of blockers){const t=((b[0]-player.x)*dx+(b[1]-player.z)*dz)/l;if(t>0&&t<.93&&hypot(player.x+dx*t-b[0],player.z+dz*t-b[1])<b[2]+.1)return false}
+  for(let t=.1;t<.95;t+=.07)if(ground(player.x+dx*t,player.z+dz*t)>eye+(end-eye)*t-.15)return false
+  return true
+ }
+ function edgeOfView(x,z){const d=reach(x,z),a=angle(x,z);return d>12&&d<25&&a>half*.66&&a<half*.94}
+ function findPost(kind){ // {x,y,z} for the thing itself, or null
+  if(kind==='tree'){
+   for(let i=0,n=trunks.length,o=floor(Math.random()*n);i<n;i++){
+    const [x,z]=trunks[(i+o)%n]
+    if(!edgeOfView(x,z)||!unobstructed(x,z))continue
+    const y=ground(x,z)+1.25,from=V(player.x,player.y+1.6,player.z),aim=V(x,y,z).sub(from),d=aim.length()
+    ray.set(from,aim.normalize());ray.far=d+1
+    const hit=ray.intersectObjects(land,false)[0]
+    if(hit&&hit.distance>d-1.1)return hit.point.addScaledVector(aim,-.02)
+    return null // one careful look is enough for this try
+   }
+   return null
+  }
+  for(let i=0;i<40;i++){
+   let x,z
+   if(kind==='man'){
+    if(!boulders.length)return null
+    const b=boulders[floor(Math.random()*boulders.length)],d=reach(b[0],b[1])||1
+    x=b[0]+(player.x-b[0])/d*(b[2]+.42);z=b[1]+(player.z-b[1])/d*(b[2]+.42)
+   }else{
+    const t=atan2(fx,fz)+(Math.random()<.5?-1:1)*half*between(.68,.92),d=between(12,20)
+    x=player.x+sin(t)*d;z=player.z+cos(t)*d
+   }
+   if(edgeOfView(x,z)&&ground(x,z)>.45&&!(kind==='flower'&&stony.has(cell(x,z)))&&!items.some(o=>hypot(o.x-x,o.z-z)<o.rad+1)&&unobstructed(x,z))return V(x,ground(x,z)-.03,z)
+  }
+  return null
+ }
+ function expose(s,kind){
+  const p=findPost(kind);if(!p)return false
+  const m=models[kind],g=m.group
+  g.position.copy(p);g.rotation.y=atan2(player.x-p.x,player.z-p.z);g.visible=m.open.visible=true;m.shut.visible=false
+  bloom.position.set(p.x+sin(g.rotation.y)*.45,p.y+m.h,p.z+cos(g.rotation.y)*.45);bloom.scale.setScalar(4.2);bloom.visible=true;bloom.material.opacity=.85
+  shot.kind=kind;shot.at=s.elapsed;shot.taken=true;shot.looked=false;shot.frames++
+  shutter(s,p);return true
+ }
+ function photographer(s){
+  if(shot.kind){
+   const m=models[shot.kind],g=m.group,t=s.elapsed-shot.at
+   if(bloom.visible){const k=1-t/.4;if(k<=0)bloom.visible=false;else bloom.material.opacity=.85*k*k} // once, and it only fades
+   // By the time you have turned your head there is nothing to see.
+   if(!shot.looked&&t>.25&&(t>1.1||angle(g.position.x,g.position.z)<half*.6)){
+    shot.looked=true;m.open.visible=false;m.shut.visible=shot.kind!=='man'||Math.random()<.5
+   }
+  }
+  develop()
+  if(ctx.burnMode||shot.taken||s.top||s.elapsed-begun<180)return
+  shot.calm=(ctx.shared?.threat||0)<.15&&s.speed<2?shot.calm+s.dt:0
+  if(shot.calm<4||s.elapsed<shot.next)return
+  shot.next=s.elapsed+6
+  if(Math.random()<.22)expose(s,pick(['tree','man','flower']))
+ }
+ function packUp(){for(const m of Object.values(models))m.group.visible=false;bloom.visible=false;shot.kind=null;shot.taken=Math.random()<.35;shot.calm=0;shot.next=0} // some takes, nobody comes
+ // The prints. Your back, from where there was nothing, nearer each time.
+ function print(i){
+  const [c,g]=board(140,166),W=116,H=112,t=i/5
+  g.fillStyle='#cdc7b4';g.fillRect(0,0,140,166);for(let k=0;k<90;k++){g.fillStyle='rgba(90,70,40,'+Math.random()*.09+')';g.beginPath();g.arc(Math.random()*140,Math.random()*166,1+Math.random()*7,0,7);g.fill()}
+  g.save();g.beginPath();g.rect(12,12,W,H);g.clip();g.translate(12,12)
+  const sky=g.createLinearGradient(0,0,0,H);sky.addColorStop(0,'#1b2329');sky.addColorStop(.56,'#59666a');sky.addColorStop(.6,'#3b4442');sky.addColorStop(1,'#141715');g.fillStyle=sky;g.fillRect(0,0,W,H)
+  g.fillStyle='rgba(30,38,40,.55)';g.fillRect(80-i*2,18,7+i,48);g.fillRect(78-i*2,14,11+i,6) // the lighthouse, just
+  for(let k=0;k<6;k++){const x=(k*37+i*13)%W;g.strokeStyle='rgba(20,26,28,.5)';g.lineWidth=1.5;g.beginPath();g.moveTo(x,68);g.lineTo(x+3,40+k*3);g.lineTo(x+10,32+k*3);g.moveTo(x+3,46+k*2);g.lineTo(x-6,36+k*3);g.stroke()}
+  const h=17+t*t*84+t*12,x=W*.47,y=67+h*.36+t*12,u=h/100 // feet at y
+  const beam=g.createRadialGradient(x+8*u,y-60*u,1,x+8*u,y-64*u,26+h*.55);beam.addColorStop(0,'rgba(240,240,214,.85)');beam.addColorStop(.35,'rgba(214,220,200,.32)');beam.addColorStop(1,'rgba(200,210,200,0)');g.fillStyle=beam;g.fillRect(0,0,W,H)
+  g.fillStyle='#0b0d0e';g.strokeStyle='#0b0d0e';g.lineCap='round'
+  g.beginPath();g.ellipse(x,y-90*u,7.5*u,9.5*u,0,0,7);g.fill();g.fillRect(x-3.4*u,y-84*u,6.8*u,8*u)
+  g.beginPath();g.moveTo(x-16*u,y-74*u);g.quadraticCurveTo(x,y-82*u,x+16*u,y-74*u);g.lineTo(x+13*u,y-38*u);g.lineTo(x-13*u,y-38*u);g.fill()
+  g.lineWidth=8*u;g.beginPath();g.moveTo(x-7*u,y-40*u);g.lineTo(x-8*u,y-2*u);g.moveTo(x+7*u,y-40*u);g.lineTo(x+9*u,y-3*u);g.stroke()
+  g.lineWidth=6*u;g.beginPath();g.moveTo(x-15*u,y-71*u);g.lineTo(x-19*u,y-44*u);g.moveTo(x+15*u,y-71*u);g.lineTo(x+19*u,y-55*u);g.lineTo(x+12*u,y-58*u);g.stroke()
+  g.strokeStyle='rgba(225,230,210,.35)';g.lineWidth=max(.6,1.4*u);g.beginPath();g.ellipse(x,y-90*u,7.8*u,9.8*u,0,-1.2,.9);g.stroke() // torchlight round the edge of your head
+  for(let k=0;k<1500;k++){g.fillStyle=Math.random()<.5?'rgba(255,255,240,.06)':'rgba(0,0,0,.09)';g.fillRect(Math.random()*W,Math.random()*H,1.4,1.4)}
+  const v=g.createRadialGradient(W/2,H/2,30,W/2,H/2,86);v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(4,6,6,.8)');g.fillStyle=v;g.fillRect(0,0,W,H)
+  g.restore();return printed(c)
+ }
+ const hut=(sites.PLACES??[]).find(p=>p.name==='shack'),prints_=[]
+ for(let i=0;i<6;i++){
+  const m=new T.Mesh(new T.PlaneGeometry(.15,.178).rotateX(-PI/2),new T.MeshLambertMaterial({color:0xd0d0d0,side:T.DoubleSide}))
+  if(hut){ // the keeper's table: places.js stands it at (1.95,-1.02) in the shack's own frame, turned 1.1
+   const a=[1.9,1.76,2.12,2.1,1.77,2.0][i],b=[-1.4,-.74,-.8,-1.2,-1.24,-1.02][i],c=cos(1.1),n=sin(1.1),tx=hut.x+1.95*c-1.02*n,tz=hut.z-1.95*n-1.02*c
+   m.position.set(hut.x+a*c+b*n,ground(tx,tz)+.7795+i*.0012,hut.z-a*n+b*c);m.rotation.y=1.1-PI/2+[.2,-.35,.5,-.15,.8,.1][i]
+  }else{
+   const x=ctx.door.x+1.9+(i%3)*.2,z=ctx.door.z+1.4+floor(i/3)*.24
+   m.position.set(x,ground(x,z)+.025,z);tilt(m,x,z,i*1.3)
+  }
+  m.visible=false;scene.add(m);prints_.push(m)
+ }
+ function develop(){ // it is simply there the next time you pass
+  if(shot.shownFrames>=min(6,shot.frames))return
+  const m=prints_[shot.shownFrames],x=m.position.x,z=m.position.z
+  if(reach(x,z)<7||visible(x,z,.5)&&reach(x,z)<30)return
+  m.material.map=print(shot.shownFrames++);m.material.needsUpdate=true;m.visible=true
+ }
+
+ // ---------- sound: a hum, a hiss, a bell, a creak, a small yes ----------
+ let ac,hum,cold,hiss,bell,tone,creak,far_,noise
  function voice(){
   const gain=ac.createGain(),pan=ac.createStereoPanner()
   gain.gain.value=0;gain.connect(pan).connect(ac.destination)
   return {gain,pan}
  }
  function tones(list,out){for(const [f,v] of list){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.value=v;o.connect(g).connect(out);o.start()}}
+ function band(f,q,out,v=1){const b=ac.createBiquadFilter(),g=ac.createGain();b.type='bandpass';b.frequency.value=f;b.Q.value=q;g.gain.value=v;b.connect(g).connect(out);return b}
  function wake(){
   if(ac){if(ac.state==='suspended')ac.resume();return}
-  ac=new AudioContext();hum=voice();hiss=voice();bell=voice();tone=voice()
+  ac=new AudioContext();hum=voice();cold=voice();hiss=voice();bell=voice();tone=voice();creak=voice();far_=voice()
   tones([[60,.6],[120.4,.3],[241,.08]],hum.gain)
+  tones([[49.6,.6],[99,.34],[149.2,.12],[298,.04]],cold.gain)
   tones([[349,.4],[440.6,.4]],tone.gain)
   // Two small gongs and a clapper that beats them twenty times a second.
   const clapper=ac.createGain(),beat=ac.createOscillator(),deep=ac.createGain()
   clapper.gain.value=.55;beat.type='triangle';beat.frequency.value=19;deep.gain.value=.45
   beat.connect(deep).connect(clapper.gain);beat.start();clapper.connect(bell.gain)
   tones([[1046,.3],[1318,.26],[2790,.1],[3510,.06]],clapper)
-  const buf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=buf.getChannelData(0)
+  noise=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=noise.getChannelData(0)
   for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1
-  const n=ac.createBufferSource(),f=ac.createBiquadFilter()
-  n.buffer=buf;n.loop=true;f.type='bandpass';f.frequency.value=3200;f.Q.value=.5
-  n.connect(f).connect(hiss.gain);n.start()
+  const n=ac.createBufferSource();n.buffer=noise;n.loop=true;n.connect(band(3200,.5,hiss.gain));n.start()
+  // Dry iron: a hook sticking and slipping, heard through three hollow places.
+  const slip=ac.createOscillator();slip.type='sawtooth';slip.frequency.value=40;creak.slip=slip.frequency;creak.tune=[]
+  for(const [f,q,v] of [[760,9,1.3],[1430,12,1],[2650,8,.5]]){const b=band(f,q,creak.gain,v);slip.connect(b);creak.tune.push([b.frequency,f])}
+  slip.start()
  }
  addEventListener('pointerdown',wake);addEventListener('keydown',wake)
+ const side=(x,z)=>{const d=reach(x,z);return d>.1?max(-1,min(1,.85*((x-player.x)*-fz+(z-player.z)*fx)/d)):0}
+ const able=s=>ac&&ac.state==='running'&&!s.muted&&!(s.dead>0)
  function level(v,it,loud,s,range=22,fall=.09,ease=.09){
   const d=it?it.far:99,now=ac.currentTime,g=v.gain.gain
   const on=it&&it.group.visible&&!s.muted&&!(s.dead>0)
   g.cancelScheduledValues(now)
   g.setTargetAtTime(on&&d<range?loud/(1+d*d*fall):0,now,ease)
-  g.setTargetAtTime(0,now+.4,.1) // update() stops while paused; so does this
-  if(it&&d>.1)v.pan.pan.setTargetAtTime(.8*((it.x-player.x)*-fz+(it.z-player.z)*fx)/d,now,.06)
+  g.setTargetAtTime(0,now+.3,.08) // update() stops while the menu is open; so does this
+  if(it)v.pan.pan.setTargetAtTime(side(it.x,it.z),now,.06)
  }
  let mixed=0
  function mix(s){
   if(!ac||s.elapsed-mixed<.05)return
   mixed=s.elapsed
-  level(hum,machine,.06,s);level(hiss,tv,.035,s)
+  level(hum,machine,.06*(1-.9*dimmed),s);level(cold,fridge,.045+.05*(fridge?.open||0),s,18,.12);level(hiss,tv,.035,s)
   const t=(s.elapsed-ringing)%3,struck=ringing&&(t<.42||t>.62&&t<1.04)
   level(bell,phone,struck?.075:0,s,60,.0045,struck?.012:.11)
-  level(tone,phone,offHook?.02:0,s,9,.3)
+  level(tone,phone,offHook?.02:answered?.004:0,s,9,.3)
+  // Loudest as the seat passes underneath, silent at each end, and the pitch bends with it.
+  const speed=rock.amp>0?abs(cos(rock.phase))*min(1,rock.amp/.32):0,rising=cos(rock.phase)>0,now=ac.currentTime
+  const grip=speed>.12?speed**1.4*(rising?1:.62):0
+  level(creak,swinging,.085*grip,s,34,.022,.025)
+  creak.slip.setTargetAtTime((rising?31:23)+26*speed*(1+.5*hunted),now,.03)
+  for(const [p,f] of creak.tune)p.setTargetAtTime(f*(.86+.2*speed+(rising?.06:0)),now,.04)
+ }
+ function hiss_(at,length,f,q,loud,pan){ // one short burst of filtered noise
+  const n=ac.createBufferSource(),b=ac.createBiquadFilter(),g=ac.createGain(),p=ac.createStereoPanner()
+  n.buffer=noise;b.type='bandpass';b.frequency.value=f;b.Q.value=q;p.pan.value=pan
+  g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(loud,at+.003);g.gain.setTargetAtTime(0,at+.006,length/3)
+  n.connect(b).connect(g).connect(p).connect(ac.destination);n.start(at,Math.random());n.stop(at+length*2+.05)
+ }
+ function tread(s){ // a boot in wet sand, out of a small speaker
+  if(!able(s)||!phone.group.visible)return
+  const loud=.55/(1+phone.far**2*.012),now=ac.currentTime,p=side(phone.x,phone.z)
+  hiss_(now,.09,420,1.1,loud*.5,p);hiss_(now+.045,.14,1500,.8,loud*.16,p)
+ }
+ function shutter(s,at){
+  if(!able(s))return
+  const now=ac.currentTime,p=side(at.x,at.z),l=.5
+  hiss_(now,.018,3400,2.4,l*.6,p);hiss_(now+.055,.03,2100,2,l*.5,p)
+  for(let i=0;i<15;i++)hiss_(now+.17+i*.031,.014,1500+i*26,5,l*.17*(1-i/22),p) // winding on
+  hiss_(now+.66,.03,1300,3,l*.28,p)
  }
  function chime(muted){
   if(!ac||muted)return
@@ -1141,46 +1385,83 @@ export function create(ctx){
   }
  }
 
- // ---------- small movements ----------
- let sway=0
+ // ---------- small rules ----------
+ let dimmed=0,passed=false,lastSide=0,warmed=false,bedUp=false
+ function resetRules(){
+  passed=warmed=bedUp=false;lastSide=0
+  if(cot){cot.lying.visible=true;cot.risen.visible=false}
+  if(fridge){fridge.open=0}
+  if(swinging){rock.next=begun+between(20,50);rock.amp=0;swinging.seat.rotation.x=0;swinging.girl.visible=false}
+  if(shoes)shoes.stood=shoes.flip=0
+  threads.visible=false;threads.material.opacity=0
+  packUp()
+ }
  function stir(s){
-  // The swing only swings unwatched. You find it stopped, sometimes mid-arc.
-  if(swinging&&!swinging.seen){sway+=s.dt;swinging.seat.rotation.x=.5*sin(sway*1.7)}
   // The wardrobe opens a little more whenever you are not looking.
   if(robe){
-   if(!robe.seen)robe.ajar=min(1.25,robe.ajar+s.dt*.006)
+   if(!robe.seen)robe.ajar=min(1.35,robe.ajar+s.dt*.009)
    const a=wide?1.75:robe.ajar
-   robe.doors[0].rotation.y=-a;robe.doors[1].rotation.y=wide?a:a*.35
+   robe.doors[0].rotation.y=-a;robe.doors[1].rotation.y=wide?a:a*.55
+   if(nookOf){nookOf.x=robe.x+sin(robe.ry)*.6;nookOf.z=robe.z+cos(robe.ry)*.6;nookOf.r=a>1&&robe.k===1?1.25:0}
   }
-  if(bike&&spinning)bike.front.rotation.z-=s.dt*2.2
-  if(line){
-   if(line.far<45)for(let i=0;i<line.coats.length;i++){
-    const r=line.coats[i].rotation
-    r.x=.05*sin(s.elapsed*1.1+i*.7);r.y=.09*sin(s.elapsed*.6+i*1.9)
+  if(bike){
+   if(spinning)bike.front.rotation.z-=s.dt*2.2
+   else if(!bike.seen&&!bike.busy&&bike.goal!==goal()){bike.goal=goal();bike.home.ry=bearing(bike.home);pose(bike);reshade()}
+  }
+  // Power leaves the machine while something is about.
+  dimmed+=((hunted>.22?1:0)-dimmed)*min(1,s.dt*1.2)
+  if(machine)machine.pic.material.emissiveIntensity=.34*(1-.95*dimmed)
+  if(table)for(let i=0;i<2;i++){const o=table.flames[i];o.visible=!!ctx.relays[i]?.on;if(o.visible)o.scale.set(1,1+.12*sin(s.elapsed*7+i)+.08*sin(s.elapsed*11.3),1)}
+  // The door closes behind whoever goes through.
+  if(doorway&&doorway.group.visible&&!doorway.busy){
+   const dx=player.x-doorway.x,dz=player.z-doorway.z,u=dx*cos(doorway.ry)-dz*sin(doorway.ry),v=dx*sin(doorway.ry)+dz*cos(doorway.ry)
+   if(!passed&&abs(u)<.42&&abs(v)<.7&&lastSide*v<0)passed=true
+   lastSide=v
+   if(passed&&!doorway.door.visible&&!doorway.seen&&doorway.far>1.8){doorway.door.visible=true;const b=doorway.solids[0];b[0]=doorway.x;b[1]=doorway.z;b[2]=.5;reshade();knock(s,doorway)}
+  }
+  if(cot){
+   const shape=active.find(a=>a.it===cot&&a.alt&&a.on)
+   if(cot.lying.visible)cot.lying.scale.y=1+(shape?.02:.004)*sin(s.elapsed*1.5)
+   if(!warmed&&cot.far<1.75){
+    warmed=true;ctx.say('It is still warm.')
+    if(ctx.shared)ctx.shared.safeUntil=max(ctx.shared.safeUntil||0,s.elapsed+10)
    }
-   if(!line.seen)line.coats[4].visible=event?.kind!=='edge'
+   if(warmed&&!bedUp&&!cot.seen&&cot.far>2.5){bedUp=true;cot.lying.visible=false;cot.risen.visible=true;reshade()}
   }
-  for(const r of rings)if(r.mode==='outward'&&!r.seen)follow(r)
+  if(fridge){
+   const front=(player.x-fridge.x)*sin(fridge.ry)+(player.z-fridge.z)*cos(fridge.ry)>.3
+   fridge.open+=((gape||fridge.far<3.4&&front?1:0)-fridge.open)*min(1,s.dt*1.7)
+   fridge.leaf.rotation.y=-1.95*fridge.open
+   const u=fridge.pane.material.uniforms
+   u.lamp.value=.5*fridge.open;u.live.value=fridge.open>.03?1-smooth(7,10,fridge.far):0;u.density.value=scene.fog?.density??0
+  }
   if(pane){
    const u=pane.pane.material.uniforms
    u.live.value=1-smooth(9,13,pane.far);u.density.value=scene.fog?.density??0
   }
+  for(const r of rings)if(r.mode==='outward'&&!r.seen&&!r.flip)follow(r)
  }
+ function knock(s,it){if(able(s)){hiss_(ac.currentTime,.16,170,.8,.5/(1+it.far**2*.03),side(it.x,it.z));hiss_(ac.currentTime+.02,.03,1900,3,.12/(1+it.far**2*.03),side(it.x,it.z))}}
  reshade()
 
  return {update(s){
   mix(s)
+  if(!mown){mown=true;mow();lastX=player.x;lastZ=player.z}
   if(s.dead>0)return
   fx=-sin(s.yaw);fz=-cos(s.yaw);half=atan(tan(cam.fov*PI/360)*cam.aspect)
-  if(s.take!==take){take=s.take;newTake()}
+  if(s.take!==take){take=s.take;newTake();begun=s.elapsed;resetRules()}
   for(const it of items){
    it.far=reach(it.x,it.z);it.seen=visible(it.x,it.z,it.rad*it.k)
-   if(it.facing)it.group.rotation.y=atan2(player.x-it.x,player.z-it.z)
   }
+  listen(s)
   watchAnomalies(s)
   ambient(s)
   exchange(s)
+  swingSet(s)
+  coats(s)
+  vigil(s)
   stir(s)
+  photographer(s)
   broadcast(s)
  }}
 }

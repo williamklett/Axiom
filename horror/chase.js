@@ -14,21 +14,22 @@ export const TUNE={
  grace:45,            // nothing kills this early in a take
  warn:3,              // least time a pursuit must have lasted before it may kill
  touch:1.1,           // contact distance
- othersBusy:.35,      // the Runner holds back while another module's threat is above this
  edge:72,             // farthest from the centre either may stand: beyond are only sea stacks
- player:{walk:1.88,run:4.85,moving:1},      // from footing.mjs and laws.mjs
+ player:{run:4.85,moving:1}, // used only if ctx.speeds is missing; moving is the survival law's threshold
  body:{radius:.3,shore:.3,detour:.55,recall:2.5,swerve:1.25}, // steering, and the lowest ground it treads
  stretch:{near:15,min:.27},                        // long ground is long for hunters too
+ // Speeds marked x are shares of the player's running speed, ctx.speeds.run.
  runner:{
   first:60,firstSpread:15,near:40,far:56,view:.85,resolve:2, // appearing
   stand:4,noticed:2.5,standMax:9,                            // standing, seen or not
-  speed:3.9,turn:6,                                          // strand
+  speed:.8,turn:6,                                           // x, strand: a walk is .39, a run is 1
   towerTurn:1.7,spiral:.5,spiralFrom:7,pace:1.6,paceTurn:.9, // tower: wide turns, never still
   pinned:.6,loopFor:1.2,loopTurn:2.4,
-  lurch:6.3,lurchFor:.5,lurchRest:.4,                        // fen: averages 3.5
+  lurch:1.3,lurchFor:.5,lurchRest:.4,                        // x, fen: averages .72
   tire:14,tireNear:15,gaining:.5,huntMax:45,                 // giving up
   lose:3,search:1.2,                                         // hiding
-  slump:2.5,fade:3,back:1.8,cool:40,coolSpread:30,
+  slump:2.5,fade:3,back:.37,cool:40,coolSpread:30,
+  bellAt:2,bellNotice:8,bellMax:25,listen:1.5,               // called by a bell: how near it goes, and what distracts it
   gait:[.7,.7,1.45],hear:48,breath:6},                        // two quick steps and a gap
  mirror:{
   enabled:true,
@@ -38,12 +39,12 @@ export const TUNE={
   glide:2.2,slack:3,settleY:4,cliff:1,                      // how loosely it follows you, and the ground; too steep and it is gone
   near:55,far:80,viewFrom:.12,viewTo:.6,low:.6,              // where it may stand; the highest spot found wins
   min:8,max:20,fade:.3,away:1.5,cone:.68,        // how a glimpse ends
-  chance:1/6,notBefore:3,calm:.3,settle:3,                   // when it may stop copying; counted per session
-  tell:2,tellMax:10,speed:10.5,turn:5,soonest:6,sprintMax:20,// the tell, then the sprint; soonest: tell to contact
+  chance:1/6,notBefore:3,settle:3,                           // when it may stop copying; counted per session
+  tell:2,tellMax:10,speed:1.5,turn:5,soonest:6,sprintMax:20,// the tell, then the sprint (speed x); soonest: tell to contact
   hear:15,stride:1.55,                                       // silent until this close
   hide:2,rock:.55,behind:6,                                  // unseen this long and it is gone; cover is a rock this big, this near you
   still:.3,face:.8,stop:3,hold:3,holdFrom:15,                // standing it down
-  back:1.7,backMax:14},
+  back:.35,backMax:14},
  sight:{fov:.72,solid:1.2,cover:.3,samples:10}, // screen cone; rocks that hide it from you; that hide you from it; hill checks
  volume:.5
 }
@@ -132,7 +133,8 @@ function createSound(){
 export function create(ctx){
  if(ctx.burnMode)return {update(){}} // the Burn has its own visitor
  const {T,scene,ground,zone,player,torch,blockers}=ctx
- const sound=createSound()
+ const sound=createSound(),top=ctx.speeds?.run??P.run
+ const chase=R.speed*top,lurch=R.lurch*top,retreat=R.back*top,sprint=M.speed*top,stepBack=M.back*top
  let take=null,t0=0,t=0,armed=false,done=false // t: seconds into this take
  let sy=0,cy=1,now=0,px=0,pz=0,mx=0,mz=0,k=1  // mx,mz: the player's movement this frame
 
@@ -219,7 +221,7 @@ export function create(ctx){
  }
 
  // ================================================== 1. THE RUNNER
- const run=Object.assign(body(buildRunner(T)),{mode:'gone',timer:0,age:0,hunt:0,look:0,spent:0,lost:0,beat:0,rest:0,last:0,gap:0,lx:0,lz:0,foot:0,road:0,pinned:0,loop:0})
+ const run=Object.assign(body(buildRunner(T)),{mode:'gone',timer:0,age:0,hunt:0,look:0,spent:0,lost:0,beat:0,rest:0,last:0,gap:0,lx:0,lz:0,foot:0,road:0,pinned:0,loop:0,called:false,bx:0,bz:0,listen:0})
  function runnerReset(){run.mode='gone';run.timer=R.first+random()*R.firstSpread;run.group.visible=false;sound.hold('air',0,0)}
  function runnerGone(){run.mode='gone';run.timer=t+R.cool+random()*R.coolSpread;run.group.visible=false;sound.hold('air',0,0);release('runner')}
  // Far off, in front of the player if possible. It avoids starting in the fen
@@ -229,8 +231,8 @@ export function create(ctx){
    const wide=i<16?R.view:PI,a=atan2(-sy,-cy)+(random()*2-1)*wide,r=R.near+random()*(R.far-R.near)
    const x=player.x+sin(a)*r,z=player.z+cos(a)*r
    if(hypot(x,z)>TUNE.edge||!open(x,z)||(i<20&&zone(x,z)===2&&zone(player.x,player.z)!==2))continue
-   run.x=x;run.z=z;run.mode='stand';run.last=r;run.lx=player.x;run.lz=player.z
-   run.age=run.hunt=run.look=run.spent=run.lost=run.beat=run.rest=run.pinned=run.loop=run.foot=run.road=run.detour=run.alpha=0
+   run.x=x;run.z=z;run.mode='stand';run.last=r;run.lx=player.x;run.lz=player.z;run.called=false
+   run.age=run.hunt=run.look=run.spent=run.lost=run.beat=run.rest=run.pinned=run.loop=run.foot=run.road=run.listen=run.detour=run.alpha=0
    run.face=run.a=toPlayer(run)
    sound.hit('low',.5,pan(run),1.1)
    return true
@@ -242,8 +244,12 @@ export function create(ctx){
  function runnerUpdate(s){
   const dt=s.dt
   if(run.mode==='gone'){
-   if(t<run.timer||mir.mode!=='gone'||(ctx.shared?.threat||0)>TUNE.othersBusy)return
+   // A ringing bell calls it early, though never before its first minute.
+   const bell=ctx.shared?.bell,rung=!!bell&&now<bell.until&&t>=R.first
+   if(!rung&&t<run.timer)return
+   if(mir.mode!=='gone'){if(rung&&mir.mode==='copy')vanish();return}
    if(!claim('runner')||!runnerPlace())return
+   if(rung){run.called=true;run.bx=bell.x;run.bz=bell.z}
   }else claim('runner')
   const d=dist(run),side=pan(run)
   run.age+=dt;run.moved=0
@@ -252,37 +258,50 @@ export function create(ctx){
    run.alpha=min(1,run.age/R.resolve)
    if(run.alpha>.5&&seen(run))run.look+=dt
    run.face=toPlayer(run);wait(dt);threat(.12)
-   if((run.age>R.stand&&run.look>R.noticed)||run.age>R.standMax){run.mode='run';run.last=dist(run);run.gap=-R.speed;sound.hit('low',.7,side,.7)}
+   if((run.age>R.stand&&run.look>R.noticed)||run.age>R.standMax){run.mode='run';run.last=dist(run);run.gap=-chase;sound.hit('low',.7,side,.7)}
   }else if(run.mode==='run'){
    run.hunt+=dt
    // Rule 2: in a hiding place and out of its sight for 3 s, you are lost to it.
    const cover=sheltered()&&hidden(run,TUNE.sight.cover)
-   run.lost=max(0,run.lost+(cover?dt:-dt))
    if(!cover){run.lx=player.x;run.lz=player.z}
+   // Called by a bell, it goes to the bell first, unless you are close and in
+   // the open. There it listens for a moment, then comes for you.
+   if(run.called){
+    const there=hypot(run.bx-run.x,run.bz-run.z)<R.bellAt
+    if(there||(!cover&&d<R.bellNotice)||run.hunt>R.bellMax){
+     run.called=false;run.hunt=max(TUNE.warn,run.hunt-R.bellMax);run.gap=-chase
+     if(there)run.listen=R.listen
+     if(cover){run.lx=run.bx;run.lz=run.bz}
+    }
+   }
+   run.listen-=dt
+   run.lost=run.called?0:max(0,run.lost+(cover?dt:-dt))
+   const gx=run.called?run.bx:run.lx,gz=run.called?run.bz:run.lz
    const here=zone(run.x,run.z),there=zone(player.x,player.z),moving=s.speed>P.moving
-   const want=atan2(run.lx-run.x,run.lz-run.z),far=hypot(run.lx-run.x,run.lz-run.z)
+   const want=atan2(gx-run.x,gz-run.z),far=hypot(gx-run.x,gz-run.z)
    const slow=d<TUNE.stretch.near?k:1
-   if(here===1){
+   if(run.listen>0)wait(dt)
+   else if(here===1){
     // Rule 3: tower. It never stops. It curves in, turns wide and overshoots.
     // Pinned against rock or shore, it breaks off in a loop rather than stand.
     run.loop-=dt
-    if(run.loop>0)go(run,want+run.side*R.loopTurn,R.speed*slow,R.turn,dt)
+    if(run.loop>0)go(run,want+run.side*R.loopTurn,chase*slow,R.turn,dt)
     else if((there===2&&!moving)||(cover&&far<R.search))wait(dt)
-    else go(run,want+(far>R.spiralFrom?R.spiral*run.side:0),R.speed*slow,R.towerTurn,dt)
+    else go(run,want+(far>R.spiralFrom?R.spiral*run.side:0),chase*slow,R.towerTurn,dt)
    }else if(here===2||there===2){
     // Rule 4: fen. It lurches only while you move, and rests between lurches.
     if(run.beat<=0)run.rest-=dt
     if(moving&&run.beat<=0&&run.rest<=0){run.beat=R.lurchFor;run.rest=R.lurchRest}
     if(!moving)run.beat=0
-    else if(run.beat>0){run.beat-=dt;go(run,want,R.lurch*slow,R.turn,dt)}
-   }else if(far>.4)go(run,want,R.speed*slow,R.turn,dt) // Rule 5: strand. It runs.
+    else if(run.beat>0){run.beat-=dt;go(run,want,lurch*slow,R.turn,dt)}
+   }else if(far>.4)go(run,want,chase*slow,R.turn,dt) // Rule 5: strand. It runs.
    run.pinned=here===1&&run.moved<P.moving*dt?run.pinned+dt:max(0,run.pinned-dt)
    if(run.pinned>R.pinned){run.pinned=0;run.loop=R.loopFor;run.detour=0}
    run.face=run.moved?run.a:want
    // Rule 6: it tires when close, or when it is not gaining.
    const close=dist(run)
    run.gap+=((close-run.last)/dt-run.gap)*ease(.7,dt);run.last=close // slow enough to see past a lurch or a rock
-   if(d<R.tireNear||run.gap>-R.gaining)run.spent+=dt
+   if(!run.called&&run.listen<=0&&(d<R.tireNear||run.gap>-R.gaining))run.spent+=dt
    threat(.25+.75*(1-d/R.near))
    if(run.lost>=R.lose||run.spent>=R.tire||run.hunt>=R.huntMax){run.mode='tired';run.age=0}
    else if(close<TUNE.touch&&!cover&&run.hunt>=TUNE.warn)kill('It was faster than my walking.','runner')
@@ -292,7 +311,7 @@ export function create(ctx){
    if(run.age>=R.slump){run.mode='fade';run.age=0}
   }else{
    run.alpha=max(0,1-run.age/R.fade);run.face=toPlayer(run)
-   if(zone(run.x,run.z)!==2)go(run,run.face+PI,R.back,R.turn,dt)
+   if(zone(run.x,run.z)!==2)go(run,run.face+PI,retreat,R.turn,dt)
    if(!run.alpha)return runnerGone()
   }
   // Two quick steps and a gap, timed by the ground it covers. Never your rhythm.
@@ -348,10 +367,10 @@ export function create(ctx){
   mir.face+=wrap(atan2(fx-f*mir.nx,fz-f*mir.nz)-mir.face)*q
  }
  function mirrorUpdate(s){
-  const dt=s.dt,calm=(ctx.shared?.threat||0)<=M.calm
+  const dt=s.dt
   if(mir.mode==='gone'){
    // A glimpse is for an empty island: nothing else hunting, nothing near.
-   if(t<mir.timer||run.mode!=='gone'||!calm||ctx.shared?.onStage?.()||!mirrorPlace())return
+   if(t<mir.timer||run.mode!=='gone'||ctx.shared?.onStage?.()||!mirrorPlace())return
   }
   mir.age+=dt
   const lamp=mir.group.userData.lamp,moving=s.speed>P.moving
@@ -365,7 +384,7 @@ export function create(ctx){
     // Rule 2: a glimpse. Out of time, unwatched, or out of land: gone.
     if(mir.age>mir.life||mir.away>M.away||ground(mir.x,mir.z)<.04||hypot(mir.x,mir.z)>TUNE.edge||abs(ground(mir.x,mir.z)-mir.y)>M.cliff)vanish()
     // Rule 3: rarely, it stops copying. It does so only while you are moving and watching.
-    else if(mir.turns&&mir.age>M.settle&&moving&&looking&&calm&&open(mir.x,mir.z)&&claim('mirror')){
+    else if(mir.turns&&mir.age>M.settle&&moving&&looking&&open(mir.x,mir.z)&&claim('mirror')){
      mir.mode='tell';mir.since=0;mir.moving=0;mir.face=toPlayer(mir)
     }
    }else{
@@ -383,9 +402,9 @@ export function create(ctx){
    mir.held=obeys&&d<M.holdFrom?mir.held+dt:0
    if(!(obeys&&d<=M.stop)&&hypot(mir.lx-mir.x,mir.lz-mir.z)>.4){
     // Never sooner than `soonest` from the tell: it paces itself if you run to meet it.
-    const left=M.soonest-mir.since,cap=left>0?max(0,d-TUNE.touch)/left:M.speed
-    const reach=obeys?(d-M.stop)/dt:M.speed
-    go(mir,atan2(mir.lx-mir.x,mir.lz-mir.z),min(M.speed,cap,reach)*(d<TUNE.stretch.near?k:1),M.turn,dt)
+    const left=M.soonest-mir.since,cap=left>0?max(0,d-TUNE.touch)/left:sprint
+    const reach=obeys?(d-M.stop)/dt:sprint
+    go(mir,atan2(mir.lx-mir.x,mir.lz-mir.z),min(sprint,cap,reach)*(d<TUNE.stretch.near?k:1),M.turn,dt)
    }
    mir.face=mir.moved?mir.a:toPlayer(mir);stride=mir.moved?1.1:0
    // Rule 6: silent until it is close, then only footfalls.
@@ -403,7 +422,7 @@ export function create(ctx){
   }else if(mir.mode==='back'){
    // Rule 8: stood down, it walks backwards, facing you. Harmless.
    claim('mirror');mir.face=toPlayer(mir)
-   go(mir,mir.face+PI,M.back,6,dt);stride=mir.moved?.5:0
+   go(mir,mir.face+PI,stepBack,6,dt);stride=mir.moved?.5:0
    mir.away=facing(mir)>M.cone&&!hidden(mir,TUNE.sight.solid)&&clearView(mir.x,mir.z)?0:mir.away+dt
    if(mir.away>.5||mir.age>M.backMax)vanish()
   }else{
