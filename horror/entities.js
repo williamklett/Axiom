@@ -176,7 +176,7 @@ export function create(ctx){
   const m=new T.MeshPhysicalMaterial({vertexColors:true,metalness:0,...rest})
   if(!solid)m.normalScale.setScalar(scale)
   m.onBeforeCompile=s=>{
-   s.uniforms.wet=wet;s.uniforms.tear=tear||{value:0}
+   s.uniforms.brine={value:ctx.surfaces.lime};s.uniforms.wet=wet;s.uniforms.tear=tear||{value:0}
    if(solid){s.uniforms.wetN={value:map.normal};s.uniforms.wetD={value:map.data}}
    for(const k in uniforms)s.uniforms[k]=uniforms[k]
    s.vertexShader=`varying vec3 vRest,vRestN;\n${vertHead}\n`+s.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
@@ -186,7 +186,7 @@ export function create(ctx){
      vec4 film=mix(texture2D(wetD,ua),texture2D(wetD,ub),side);
      vec2 run=mix(ua,ub,side)*.5;`:`vec4 film=texture2D(roughnessMap,vRoughnessMapUv);vec2 run=vRoughnessMapUv;`
    const data=solid?'wetD':'roughnessMap'
-   s.fragmentShader=`varying vec3 vRest,vRestN;uniform float wet,tear;
+   s.fragmentShader=`varying vec3 vRest,vRestN;uniform sampler2D brine;uniform float wet,tear;
     ${solid?'uniform sampler2D wetN,wetD;uniform mat3 normalMatrix;':''}\n${head}\n`+s.fragmentShader
     .replace('#include <color_fragment>',`#include <color_fragment>
      ${read}
@@ -196,7 +196,11 @@ export function create(ctx){
      if(tear>0.&&film.r*.55+film.b*.6<tear)discard;
      diffuseColor.rgb*=(.45+.95*film.r)*(1.-.3*flow)*mix(1.,.02,smoothstep(0.,.34,tear));
      if(!gl_FrontFacing)diffuseColor.rgb*=${inner.toFixed(2)};
-     float gloss=1.,shine=1.;${body}`)
+     // Salt streaks stay attached to the fabric as it folds and falls.
+     float tide=texture2D(brine,run*vec2(2.8,.64)).g;
+     float salt=smoothstep(.15,.46,tide+.19*film.b);
+     diffuseColor.rgb*=mix(vec3(.37,.47,.52),vec3(.97,.99,.96),salt);
+     float gloss=1.16-.16*salt,shine=1.;${body}`)
     .replace('#include <roughnessmap_fragment>',`float roughnessFactor=mix(clamp(roughness*(.55+.9*film.g),.05,1.),.16,flow*.8)*gloss;
      if(!gl_FrontFacing)roughnessFactor=1.;`)
     .replace('#include <clearcoat_normal_fragment_maps>',(solid?`
@@ -289,9 +293,9 @@ export function create(ctx){
  function buildWaver(){
   const root=new T.Group(),body=new T.Group();scene.add(root);root.add(body)
   const tear={value:0}
-  const coatMat=skinOf(oilskin,{side:T.DoubleSide,inner:.008,tear,scale:.3,roughness:.58,clearcoat:.4,clearcoatRoughness:.3,
+  const coatMat=skinOf(oilskin,{side:T.DoubleSide,inner:.008,tear,scale:.3,roughness:.71,clearcoat:.23,clearcoatRoughness:.3,
    body:'shine=smoothstep(.0012,.006,vColor.g);'})
-  const limbMat=skinOf(hide,{tear,scale:.6,roughness:.5,clearcoat:.9,clearcoatRoughness:.16})
+  const limbMat=skinOf(hide,{tear,scale:.6,roughness:.59,clearcoat:.51,clearcoatRoughness:.16})
 
   // The coat: hem to collar, a short storm cape over the shoulders, a deep hood.
   const slump=y=>.1*max(0,(y-.85)/.95)**1.7                       // it leans toward you
@@ -850,13 +854,16 @@ export function create(ctx){
   return new T.Mesh(g,mat)
  }
  function buildBathers(){
-  const mat=skinOf(hide,{solid:true,scale:.17,roughness:.5,clearcoat:.5,clearcoatRoughness:.3,
+  const mat=skinOf(hide,{solid:true,scale:.21,roughness:.65,clearcoat:.22,clearcoatRoughness:.3,
    vertHead:'attribute vec4 trait;varying vec4 vTrait;',vert:'vTrait=trait;',head:'varying vec4 vTrait;',
    // Wool bathing suits, a century out of date, soaked black; hair the same.
    body:`float hem=vTrait.z+.012*film.b+.004*sin(vRest.x*140.);
     float dip=step(1.2,vTrait.w),top=vTrait.w-.13*dip*exp(-vRest.x*vRest.x*190.)*step(0.,vRest.z)-.07*dip*exp(-vRest.x*vRest.x*190.)*step(vRest.z,0.);
     float wool=smoothstep(.45,.55,vTrait.x)*step(hem,vRest.y)*step(vRest.y,top)*(1.-step(.5,vTrait.y));
-    float rib=.75+.25*sin(vRest.x*900.);
+    float knit=vRest.x*790.+3.*film.b;
+    float rib=.77+.23*sin(knit)*(1.-smoothstep(1.,3.,fwidth(knit)));
+    float line=vRest.y+.085*tide+.035*film.b;
+    diffuseColor.rgb*=mix(vec3(.23,.34,.33),vec3(.76,.85,.87),smoothstep(.49,.86,line));
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.007,.0095,.011)*rib*(.6+film.r)*(vRest.y<hem+.02||vRest.y>top-.014?1.9:1.),wool);
     gloss=mix(gloss,1.25,wool);gloss=mix(gloss,.62,vTrait.y);`})
   // Eyes: wet, too pale, the pupils very small. One mesh per head, closed by squashing it.
@@ -1067,7 +1074,10 @@ export function create(ctx){
   const root=new T.Group();scene.add(root);root.visible=false
   const fall={value:0},drag={value:0},tilt={value:new T.Vector2()}
   // Rising, falling and trailing happen in the vertex shader: the cloth itself is still.
-  const mat=skinOf(linen,{side:T.DoubleSide,inner:.03,scale:.6,roughness:.72,clearcoat:.4,clearcoatRoughness:.3,runs:.9,
+  const mat=skinOf(linen,{side:T.DoubleSide,inner:.03,scale:.6,roughness:.72,clearcoat:.21,clearcoatRoughness:.37,runs:.9,
+   body:`float level=vRest.y+.16*tide+.06*film.b;
+    diffuseColor.rgb*=mix(vec3(.13,.22,.24),vec3(.94,.97,1.),smoothstep(.22,1.08,level));
+    diffuseColor.rgb+=vec3(.016,.019,.014)*salt*exp(-abs(level-.64)*49.);`,
    uniforms:{fall,drag,tilt},vertHead:'uniform float fall,drag;uniform vec2 tilt;',
    vert:`float up=clamp(position.y/2.6,0.,1.),low=1.-smoothstep(0.,.5,position.y);
     float heap=.05+.05*sin(position.x*23.)*sin(position.z*19.+position.y*7.);

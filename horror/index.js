@@ -3,6 +3,8 @@
 //
 // ctx (stable for the page's life):
 //   T, scene, cam            three.js namespace, scene, camera
+//   surfaces, sedge, scrub  shared texture maps and instanced island vegetation
+//   contact(x,z,r,amount)   darken the terrain directly beneath a prop
 //   ground(x,z) -> y         terrain height; below ~0.04 is sea
 //   zone(x,z) -> 0|1|2       0 strand, 1 tower, 2 fen
 //   regions                  from laws.mjs
@@ -31,6 +33,7 @@ import * as anomalies from './anomalies.js'
 import * as tape from './tape.js'
 import * as space from './space.js'
 import * as chase from './chase.js'
+import * as sounder from './sounder.mjs'
 import * as sea from './sea.js'
 import * as places from './places.js'
 import * as living from './living.js'
@@ -63,14 +66,14 @@ export function initHorror(ctx){
   onStage:()=>stage.by}
  const live=[]
  let take=0
- for(const [name,mod] of Object.entries({places,entities,chase,sea,living,zones,anomalies,missions,tape,score,space})){
+ for(const [name,mod] of Object.entries({places,entities,chase,sea,sounder,living,zones,anomalies,missions,tape,score,space})){
   try{live.push({name,inst:mod.create(ctx)})}
   catch(e){console.warn('horror/'+name+' failed to start',e)}
  }
  // pace(): speed multiplier for a step from (x,z) in unit direction (dx,dz).
  // island.js multiplies the player's step by it, so space can stretch.
  const warp=live.find(m=>m.name==='space')
- return {pace(x,z,dx,dz){
+ return {sheltered:(x,z)=>ctx.shared.indoors?.(x,z),pace(x,z,dx,dz){
   if(!warp||warp.off||!warp.inst.pace)return 1
   try{const k=warp.inst.pace(x,z,dx,dz);return k>.05&&k<4?k:1}catch(e){warp.off=true;return 1}
  },update(s){

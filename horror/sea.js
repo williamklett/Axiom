@@ -30,8 +30,8 @@ const TUNE={
   width:13,length:26,lift:.07},
  tide:{from:.5,full:.95,reach:6,speed:1.1,lap:.35,hz:12,half:9,cols:17,rows:9,under:1.8,lift:.055},
  // The body. Two of them: the one that hunts, and one that only shows itself.
- body:{main:{length:21,count:28,base:1.12,tip:.045,taper:1.5,rings:84,sides:16,suckers:44},
-  second:{length:14,count:24,base:.62,tip:.03,taper:1.5,rings:48,sides:10,suckers:26}},
+ body:{main:{length:21,count:28,base:1.12,tip:.045,taper:1.5,rings:96,sides:24,suckers:44},
+  second:{length:14,count:24,base:.62,tip:.03,taper:1.5,rings:60,sides:16,suckers:26}},
  chain:{hz:120,most:4,iterations:7,
   root:10,tip:3.4,        // muscle, rad/s, at each end (x the drive's power)
   damping:.33,            // below 1 it overshoots
@@ -339,7 +339,7 @@ function buildTentacle(T,chain,{rings:R,sides:K,suckers:M}){
  }
  geo.setAttribute('position',pos);geo.setAttribute('normal',nor)
  geo.setAttribute('uv',new T.BufferAttribute(uv,2));geo.setAttribute('color',new T.BufferAttribute(col,3));geo.setIndex(index)
- const tube=new T.Mesh(geo,flesh(T,{map,bumpMap:map,bumpScale:1.1,specular:0xc3cfcd,shininess:88},uniforms,true))
+ const tube=new T.Mesh(geo,flesh(T,{map,bumpMap:map,bumpScale:.34,specular:0x776a72,shininess:88},uniforms,true))
  tube.frustumCulled=false;group.add(tube)
 
  // One sucker: a raised pale rim round a dark cup, opening along +y.

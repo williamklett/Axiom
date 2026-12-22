@@ -108,7 +108,7 @@ export function create(ctx){
   g.computeVertexNormals();return g
  })()
  const stake=new T.CylinderGeometry(.03,.05,1,6).translate(0,.5,0)
- const wood=lambert(0,0x7d6f5d),ragged={side:T.DoubleSide}
+ const wood=lambert(0,0xb4a78e,0,0,{map:ctx.surfaces.bark}),ragged={side:T.DoubleSide}
 
  // ============================================================ THE HEAD
  // Walking up from inland you only ever see backs. Turn round, and every face looks past you.
@@ -124,9 +124,10 @@ export function create(ctx){
   for(let i=0;i<p.count;i++){const y=p.getY(i),k=1+.09*sin(y*11+p.getX(i)*6);p.setX(i,p.getX(i)*k*(y>.95?.72:1));p.setZ(i,min(.3,max(-.2,p.getZ(i))))}
   slab.computeVertexNormals()
   const put=q=>{O.position.set(q.x,q.y,q.z);O.rotation.set(q.tip,q.turn,0);O.scale.set(q.w/.5,q.h,1)}
-  props(slab,lambert(HEAD,0x4c4d4a),shape,put)
+  props(slab,lambert(HEAD,0x797a71,0,0,{map:ctx.surfaces.lime}),shape,put)
+  for(const q of shape)ctx.contact(q.x,q.z,.89,.73)
   // The pale side: a smooth oval, no features.
-  props(new T.CircleGeometry(.5,20).scale(.48,.36,1).rotateY(PI).translate(0,.66,-.215),lambert(HEAD,0xd9d2c4,.1,.5),shape,put)
+  props(new T.SphereGeometry(1,18,16).scale(.22,.174,.079).translate(0,.66,-.188),lambert(HEAD,0xd9d2c4,.1,.5,{map:ctx.surfaces.lime}),shape,put)
   for(const q of shape)blockers.push([q.x,q.z,.34])
   props(tuft(.95),lambert(HEAD,0x8d8f6c,.02,.12,ragged),scatter(HEAD,C.tufts,.1,.5),([x,z])=>{
    O.position.set(x,ground(x,z)-.03,z);O.rotation.y=(rand()-.5)*.3;O.scale.setScalar(.45+rand()*.5)})
@@ -145,9 +146,9 @@ export function create(ctx){
  const lamp={x:0,z:0,y:0,out:0,wait:0,mat:null,halo:null}
  {
   const frame=[0,.3].map(y=>new T.CylinderGeometry(.085,.1,.05,8).translate(0,y+.02,0))
-  const bars=new T.CylinderGeometry(.095,.095,.27,4,1,true).translate(0,.17,0)
+  const bars=new T.TorusGeometry(.094,.006,5,18).rotateX(PI/2).translate(0,.17,0)
   const hood=new T.ConeGeometry(.085,.1,8).translate(0,.39,0)
-  const iron=lambert(BOWL,0x3b3230,0,0,ragged),dead=lambert(BOWL,0x9aa39b,.015,.35),cage=lambert(BOWL,0x3b3230,0,0,{wireframe:true})
+  const iron=lambert(BOWL,0x3b3230,0,0,ragged),dead=lambert(BOWL,0x9aa39b,.015,.35),cage=lambert(BOWL,0x332b29)
   const all=scatter(BOWL,TUNE.bowl.lanterns,.25,.9)
   const lie=([x,z],i)=>{                           // most have fallen over
    const flat=i%4!==0
@@ -155,6 +156,7 @@ export function create(ctx){
   }
   for(const g of [...frame,hood])props(g,iron,all,lie)
   props(bars,cage,all,lie)
+  for(let i=0;i<4;i++)props(new T.CylinderGeometry(.006,.006,.26,5).translate(.09*cos(i*PI/2),.17,.09*sin(i*PI/2)),cage,all,lie)
   props(new T.CylinderGeometry(.065,.075,.24,8).translate(0,.17,0),dead,all,lie)
   // The last one, on a post, on the open floor.
   const Z=ZONES[BOWL];lamp.x=Z.x;lamp.z=Z.z-6

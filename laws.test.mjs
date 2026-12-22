@@ -144,7 +144,7 @@ test('selection favors taller descendants on high ground and retains local track
   assert.deepEqual(high.past,before)
  }
  assert.ok(heights(high)>heights(low)+40)
- const stem=4*(size*24+24)+2
+ const stem=4*(size*size/2+size/2)+2
  assert.ok(trail.population[stem]<high.population[stem])
  assert.equal(trail.population[0],high.population[0])
 })
@@ -154,4 +154,45 @@ test('turnover leaves a stable center until hostile laws dissolve the observer',
  const lost=dissipation(ambient,.3,1,2)
  assert.ok(lost>.98)
  assert.ok(dissipation(lost,0,0,2)<.01)
+})
+
+import {hunter} from './horror/wardrobe.mjs'
+test('chase figures have full silhouettes and independent limb pivots',()=>{
+ const texture=new T.Texture()
+ for(const runner of [true,false]){
+  const model=hunter(runner,texture)
+  const bounds=new T.Box3().setFromObject(model)
+  assert.ok(bounds.max.y>1.55&&bounds.max.z-bounds.min.z>.25)
+  assert.equal(new Set([...model.userData.arms,...model.userData.legs]).size,4)
+  assert.equal(model.userData.arms.length,2)
+  assert.equal(model.userData.legs.length,2)
+  if(!runner)assert.equal(model.userData.lamp.visible,false)
+ }
+})
+
+import {echo} from './horror/sounder.mjs'
+test('the Sounder repeats five heel strikes in time, then adds a late sixth',()=>{
+ assert.deepEqual(echo([2]),[])
+ assert.deepEqual(echo([1,2,2.5,3,3.25,3.75]),[0,.5,1,1.25,1.75,2.57])
+})
+
+import {create as createSounder} from './horror/sounder.mjs'
+test('the hoist answers once, withdraws and keeps clear of active hunts',()=>{
+ const scene=new T.Scene(),notes=[]
+ let hunting=false
+ const sounder=createSounder({scene,player:new T.Vector3(),ground:()=>0,blockers:[],
+  shared:{onStage:()=>hunting},record:n=>notes.push(n),surfaces:{plate:new T.Texture(),lime:new T.Texture(),halo:new T.Texture()}})
+ const bell=scene.getObjectByName('Sounder')
+ function advance(from,to,take){
+  for(let i=from;i<to;i++)sounder.update({take,elapsed:i/20,dt:.05,yaw:0,muted:true,heel:Math.min(18,Math.floor(i/10))})
+ }
+ advance(0,180,1)
+ assert.equal(bell.visible,true)
+ assert.equal(notes.length,0)
+ advance(180,400,1)
+ assert.equal(notes.length,1)
+ assert.equal(bell.visible,false)
+ hunting=true
+ advance(400,580,2)
+ assert.equal(bell.visible,false)
 })

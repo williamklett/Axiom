@@ -16,6 +16,8 @@
 // The sites were picked to miss the boulders and trees that island.js scatters. If
 // the terrain changes the scatter, create() shifts a building up to 3 m to stay clear
 // (and updates PLACES), and always clears the grass inside. Nothing here kills.
+import {salt} from './salt.js'
+import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 export const PLACES=[
@@ -28,7 +30,7 @@ const {sin,cos,hypot,PI,abs,max,min,floor,sqrt,sign}=Math
 const clamp=(v,a=0,b=1)=>max(a,min(b,v)), mix=(a,b,t)=>a+(b-a)*t
 
 // Colours of the one shared material, carried as vertex colours.
-const IRON=0x514941,RUST=0x9c5230,IVORY=0xe4ddd5,WOOD=0x7d6f5d,PALE=0xb3a48a,STONE=0x5c5c57,DARK=0x23282a,CLOTH=0xf3efe6
+const IRON=0x514941,RUST=0x774630,IVORY=0xe4ddd5,WOOD=0x7d6f5d,PALE=0xb3a48a,STONE=0x5c5c57,DARK=0x23282a,CLOTH=0xf3efe6
 
 export function create(ctx){
  const {T,scene,ground,player,torch,blockers}=ctx,hides=ctx.shared.hides
@@ -57,7 +59,7 @@ export function create(ctx){
   t.needsUpdate=true;return t
  }
  const map=grain()
- const worn=new T.MeshPhongMaterial({vertexColors:true,map,bumpMap:map,bumpScale:.03,specular:0x2c2f2f,shininess:20,side:T.DoubleSide})
+ const worn=salt(T,map,ctx.surfaces)
 
  // --- A place gathers primitives in its own frame (x along, z out, y from the
  // ground at its centre) and becomes a single mesh.
@@ -65,6 +67,7 @@ export function create(ctx){
  // Local (x,z) of a world point in a frame at o turned by ry.
  const within=(o,ry,x,z,hx,hz)=>{const a=x-o.x,b=z-o.z;return abs(a*cos(ry)-b*sin(ry))<hx&&abs(a*sin(ry)+b*cos(ry))<hz}
  const mown=[]
+ ctx.shared.indoors=(x,z)=>mown.some(m=>within(m.o,m.ry,x,z,m.hx+.62,m.hz+.62))
  function mow(){ // flatten island.js's grass inside buildings
   scene.traverse(o=>{
    if(!o.isInstancedMesh||!(o.material.alphaTest>0))return
@@ -84,7 +87,7 @@ export function create(ctx){
   const wx=(x,z)=>X+x*c+z*s,wz=(x,z)=>Z-x*s+z*c
   const P={o,X,Y,Z,wx,wz,
    at:(x,z)=>ground(wx(x,z),wz(x,z))-Y, // terrain height in this frame
-   block(x,z,r){const b=[wx(x,z),wz(x,z),r];blockers.push(b);return b},
+   block(x,z,r){ctx.contact(wx(x,z),wz(x,z),r+.58,.56);const b=[wx(x,z),wz(x,z),r];blockers.push(b);return b},
    // A row of circles closer together than the player is wide.
    fence(x0,z0,x1,z1,r=.2){
     const n=Math.ceil(hypot(x1-x0,z1-z0)/max(.42,r*1.5))||1
@@ -94,21 +97,25 @@ export function create(ctx){
    // o.shade(p,n) scales the colour; grime darkens what is near the sand unless o.clean; o.plain has no stains.
    bake(geo,color,o={}){
     const g=geo.index?geo.toNonIndexed():geo,a=g.attributes.position,n=g.attributes.normal
+    const finish=new Float32Array(a.count*2)
+    const type=o.stone?2:o.plain?3:color===WOOD||color===PALE?0:color===STONE||color===0x9a8d72?2:1
     const uv=new Float32Array(a.count*2),rgb=new Float32Array(a.count*3)
     paint.set(color).multiplyScalar(o.clean?1:.78+.4*rand())
     for(let i=0;i<a.count;i+=3){
      // project the texture along each face's main axis
      p.fromBufferAttribute(n,i).add(q.fromBufferAttribute(n,i+1)).add(q.fromBufferAttribute(n,i+2))
-     const ax=abs(p.x),ay=abs(p.y),az=abs(p.z),k0=o.plain?.02:.55
+     const ax=abs(p.x),ay=abs(p.y),az=abs(p.z),k0=o.plain?.36:1
      for(let k=i;k<i+3;k++){
       p.fromBufferAttribute(a,k);q.fromBufferAttribute(n,k)
       uv[2*k]=(ax>ay&&ax>az?p.z:p.x)*k0;uv[2*k+1]=(ay>=ax&&ay>=az?p.z:p.y)*k0
+      if(o.horizontal){const t=uv[2*k];uv[2*k]=uv[2*k+1];uv[2*k+1]=t}
+      finish[k*2]=type;finish[k*2+1]=o.clean?1:p.y-P.at(p.x,p.z)
       const f=(o.clean?1:.45+.55*clamp((p.y-P.at(p.x,p.z))/.8))*(o.shade?o.shade(p,q):1)
       rgb[3*k]=paint.r*f;rgb[3*k+1]=paint.g*f;rgb[3*k+2]=paint.b*f
      }
     }
     const out=new T.BufferGeometry()
-    out.setAttribute('position',a);out.setAttribute('normal',n)
+    out.setAttribute('finish',new T.BufferAttribute(finish,2));out.setAttribute('position',a);out.setAttribute('normal',n)
     out.setAttribute('uv',new T.BufferAttribute(uv,2));out.setAttribute('color',new T.BufferAttribute(rgb,3))
     return out
    },
@@ -116,20 +123,36 @@ export function create(ctx){
     geo.applyMatrix4(matrix.compose(p.set(x,y,z),turn.setFromEuler(e.set(o.rx||0,o.ry||0,o.rz||0,'YXZ')),one))
     parts.push(P.bake(geo,color,o))
    },
-   box(x,y,z,w,h,d,color,o){P.add(new T.BoxGeometry(w,h,d),color,x,y,z,o)},
+   box(x,y,z,w,h,d,color,o){
+    const edge=min(w,h,d)
+    const g=edge>.024&&max(w,h,d)>.25?new RoundedBoxGeometry(w,h,d,1,min(edge*.22,.017)):new T.BoxGeometry(w,h,d)
+    P.add(g,color,x,y,z,{horizontal:w>h&&w>d,...o})
+   },
    rod(a,b,r,color,o={}){
     const d=q.subVectors(b,a),len=d.length(),g=new T.CylinderGeometry(o.end??r,r,len,o.sides||6)
     g.applyQuaternion(turn.setFromUnitVectors(UP,d.divideScalar(len)))
     P.add(g,color,(a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2,o)
    },
    rock(x,y,z,r,color=STONE,flat=.68){
-    const g=new T.DodecahedronGeometry(r).rotateX(rand()*6).rotateZ(rand()*6).scale(1.2,flat,1)
-    g.computeVertexNormals();P.add(g,color,x,y,z,{ry:rand()*6})
+    const g=new T.IcosahedronGeometry(r,2).rotateX(rand()*6).rotateZ(rand()*6)
+    const vertices=g.attributes.position
+    for(let j=0;j<vertices.count;j++){
+     const u=vertices.getX(j)/r,v=vertices.getY(j)/r,w=vertices.getZ(j)/r
+     const scale=r*(1+.117*sin(6*u+z)*cos(v*3+x)+.111*sin(w*4+y)+.045*cos(12*u+9*v))
+     vertices.setXYZ(j,1.24*u*scale,flat*scale*Math.tanh(v*1.65),w*scale)
+    }
+    // Preserve interpolated normals across the chipped edges.
+    const normal=g.attributes.normal
+    for(let j=0;j<vertices.count;j++){
+     p.set(vertices.getX(j)/1.44+.022*cos(vertices.getY(j)*27),vertices.getY(j)/(flat*flat),vertices.getZ(j)+.028*sin(vertices.getX(j)*28)).normalize()
+     normal.setXYZ(j,p.x,p.y,p.z)
+    }
+    P.add(g,color,x,y,z,{ry:rand()*6,stone:true})
    },
    put(m){m.position.set(X,Y,Z);m.rotation.y=ry;scene.add(m);return m},
    done(){
     const m=new T.Mesh(mergeGeometries(parts),worn)
-    m.castShadow=m.receiveShadow=true;return P.put(m)
+    m.name=name;m.castShadow=m.receiveShadow=true;return P.put(m)
    }}
   return P
  }
@@ -181,10 +204,46 @@ export function create(ctx){
   box(.45,wy+1.57,-B,.035,.8,.04,IRON,inside)
   // The door stands folded back against the wall, off its latch.
   box(door-1.32,at(door-1.3,B)+1,B+.09,1.2,1.98,.05,RUST);box(door-1.32,at(door-1.3,B)+1.5,B+.13,1.1,.12,.03,IRON)
+  // Copper straps, nail heads, salt-stained battens and a slack power lead.
+  const trim={clean:true}
+  const threshold=at(door-1.3,B)
+  for(const y of [.22,1.77]){
+   box(door-1.32,threshold+y,B+.13,1.15,.071,.035,DARK,trim)
+   for(let j=0;j<5;j++)rod(V(-.61+j*.22,threshold+y,B+.14),V(-.61+j*.22,threshold+y,B+.158),.013,IRON,trim)
+  }
+  rod(V(-.62,threshold+.91,B+.14),V(-.62,threshold+1.18,B+.14),.028,PALE,trim)
+  for(let j=0;j<6;j++)box(-.18,threshold+1.71-.052*j,B+.142,.57,.032,.06,IRON,{rx:-.37,clean:true})
+  for(const edge of [-B,B]){
+   box(0,roof(edge)-.07,edge*1.024,5.21,.16,.126,WOOD,trim)
+   for(let j=0;j<24;j++){
+    const x=-2.3+j*.2
+    for(const y of [.23,.31])rod(V(x,roof(edge)-y,edge),V(x,roof(edge)-y,edge*1.026),.014,RUST,trim)
+   }
+  }
+  for(let i=0;i<4;i++)box(-1.59,roof(B)-.41-i*.105,B+.045,.81,.076,.095,IRON,{clean:true,rx:-.43})
+  for(const x of [-2.1,-1.08])box(x,roof(B)-.56,B+.056,.075,.55,.12,WOOD,trim)
+  const wire=(u)=>V(-2.69+u*4.71,roof(B)+.15-.46*sin(PI*u),B+.31+.08*sin(2*PI*u))
+  for(let i=0;i<32;i++)rod(wire(i/32),wire((i+1)/32),.012,DARK,trim)
+  // Caged hurricane light under the eave, separate from the mission lantern.
+  const l=V(.13,roof(B)-.51,B+.23)
+  rod(V(l.x,roof(B),l.z),l,.014,DARK,trim)
+  rod(l.clone().add(V(0,.075,0)),l.clone().add(V(0,.18,0)),.18,RUST,{end:.05,clean:true,sides:20})
+  for(let i=0;i<6;i++){
+   const a=l.clone().add(V(.08*sin(i*PI/3),.08,.08*cos(i*PI/3)))
+   rod(a,a.clone().add(V(0,-.21,0)),.006,IRON,trim)
+  }
+  P.put(new T.Mesh(new T.SphereGeometry(.065,14,9).scale(1,1.46,1).translate(...l),new T.MeshBasicMaterial({color:0xffb86a})))
+  const spill=new T.PointLight(0xff8944,2.1,3.8,1.65)
+  spill.position.set(P.wx(l.x,l.z+.18),P.Y+l.y,P.wz(l.x,l.z+.18));scene.add(spill)
+  const bloom=new T.Sprite(new T.SpriteMaterial({map:ctx.surfaces.halo,color:0xff7e39,blending:T.AdditiveBlending,transparent:true,depthWrite:false,opacity:.59}))
+  bloom.position.copy(spill.position);bloom.scale.setScalar(1.58);scene.add(bloom)
   // Tin roof on rafters; one sheet has slipped.
   for(let i=0;i<9;i++){
    const x=-2.48+i*.62,z=i===6?.55:0
-   box(x,roof(z)+.09+(i%2)*.025,z,.66,.035,4.5,i%3?RUST:IRON,{rx:.09,shade:(a,n)=>n.y<0?.3:1})
+   const sheet=new T.BoxGeometry(.66,.027,4.5,48,1,3),v=sheet.attributes.position
+   for(let j=0;j<v.count;j++)v.setY(j,v.getY(j)+.022*cos(v.getX(j)*PI*18/.66)+.014*sin(v.getZ(j)*3+i))
+   sheet.computeVertexNormals()
+   P.add(sheet,i%3?RUST:IRON,x,roof(z)+.09+(i%2)*.025,z,{rx:.09,shade:(a,n)=>n.y<0?.3:1})
   }
   for(const x of [-1.6,0,1.6])box(x,roof(0)+.01,0,.09,.12,3.9,WOOD,{rx:.09,shade:()=>.4})
   rod(V(-1.9,roof(-1.2),-1.2),V(-1.9,roof(-1.2)+1.1,-1.2),.1,IRON)
@@ -268,6 +327,27 @@ export function create(ctx){
   box(-4.9,hy,2.45,2,2.1,1.9,IVORY,{rz:tilt});box(-4.9,hy,3.46,2.3,2.4,.12,RUST,{rz:tilt})
   for(const y of [-.62,.02,.66])box(-3.89,hy+y,2.75,.05,.48,.7,DARK,{rz:tilt,clean:true})
   box(-4.9,hy+1.06,2.7,1.3,.04,.6,DARK,{rz:tilt,clean:true})
+  // Rub strips and an old net slung between the ribs. Leave the hold open.
+  const clean={clean:true}
+  for(const x of [-5.83,-4.02])for(let i=0;i<8;i++)rod(V(x,hy-.96+i*.28,3.5),V(x,hy-.96+i*.28,3.56),.028,IRON,clean)
+  for(let i=0;i<3;i++){
+   const x=-5.55+i*.65
+   box(x,hy+.24,3.54,.52,.86,.038,DARK,clean)
+   for(const d of [-.27,.27])box(x+d,hy+.24,3.58,.055,.99,.066,PALE,clean)
+   for(const y of [-.22,.7])box(x,hy+y,3.59,.61,.055,.08,IRON,clean)
+  }
+  const net=(u,v)=>V(-4.1+u*4.95+.18*v*sin(u*5),h(4.95*u-4.1,3.54-.48*sin(PI*u)-v*(.38+1.48*(1-u)**2)),1.75+.13*sin(u*9+v*1.7))
+  for(let i=0;i<28;i++)for(let j=0;j<7;j++){
+   const u=i/28,v=j/7
+   rod(net(u,v),net(u+1/28,v),j===0?.022:.005,j===0?PALE:IRON,clean)
+   if(i%7!==4)rod(net(u,v),net(u,v+1/7),.006,WOOD,clean)
+   if(!j&&i%4===0)P.add(new T.SphereGeometry(.076,10,6).scale(1.46,1,1),i%8?IVORY:RUST,...net(u,0),clean)
+  }
+  for(const x of [-4.1,2.98]){
+   const y=h(x,1.53)
+   P.add(new T.TorusGeometry(.38,.112,10,32),DARK,x,y,1.83,clean)
+   rod(V(x,y+.4,1.86),V(x+.09,y+1.62,1.59),.021,PALE,clean)
+  }
   // Fallen mast and boom.
   rod(V(3.5,h(3.5,1.1),1.4),V(4.3,at(4.3,5.2)+.12,5.2),.11,WOOD,{end:.07});rod(V(3.7,h(3.7,.8),2.4),V(2.9,at(2.9,4.6)+.06,4.6),.05,IRON)
   // Rudder and screw.
@@ -350,7 +430,13 @@ export function create(ctx){
   const P=place('causeway'),steps=[]
   for(let i=0;i<19;i++){
    const x=-46-i*1.42,z=20.4+.012*i*i+.5*sin(i*.7),g=ground(x,z),y=max(g+.05,.27+.05*sin(i*2.3)),r=.5+.14*rand()
-   const c=new T.CylinderGeometry(r,r*1.25,.7,7).scale(1.15,1,.9)
+   const c=new T.CylinderGeometry(r,r*1.25,.7,12,3).scale(1.15,1,.9)
+   const v=c.attributes.position
+   for(let j=0;j<v.count;j++){
+    const a=v.getX(j),b=v.getZ(j),k=1+.127*sin(7*a+11*b+i)+.073*sin(17*b)
+    v.setXYZ(j,a*k,v.getY(j)+.048*sin(b*8+a*3+i),b*k)
+   }
+   c.computeVertexNormals()
    P.add(c,STONE,x-P.X,y-.35-P.Y,z-P.Z,{ry:rand()*6,rx:rand()*.08-.04,clean:true,shade:a=>.5+.4*clamp((a.y+P.Y)*2)})
    if(g<.1)steps.push(V(x,y,z))
   }
@@ -438,15 +524,24 @@ export function create(ctx){
   const P=place('well',.4,1.5,1.7),{at,box,rod}=P
   let high=-9
   for(let i=0;i<8;i++)high=max(high,at(cos(i*PI/4),sin(i*PI/4)))
-  for(let c=0;c<4;c++)for(let i=0;i<13;i++){
+  const beforeFooting=seed
+  for(let c=-3;c<4;c++)for(let i=0;i<13;i++){
+   if(!c&&!i)seed=beforeFooting // Extra footing must not move the later landmarks.
    const a=(i+c%2*.5)*2*PI/13;P.rock(.98*cos(a),high-.12+c*.24,.98*sin(a),.235)
   }
-  P.add(new T.CylinderGeometry(.8,.8,1,20,1,true),STONE,0,high+.28,0,{shade:()=>.35})
+  P.add(new T.CylinderGeometry(.91,.94,2.3,32,1,true),STONE,0,high-.52,0,{shade:()=>.35})
   for(let i=0;i<8;i++)P.block(.92*cos(i*PI/4),.92*sin(i*PI/4),.32)
   P.block(0,0,.6)
-  for(const x of [-1.12,1.12])rod(V(x,high-.4,0),V(x*.96,high+2.05,0),.07,WOOD)
+  for(const x of [-1.12,1.12])rod(V(x,min(at(x,0)-.15,high-.4),0),V(x*.96,high+2.05,0),.072,WOOD,{sides:13})
   rod(V(-1.15,high+1.75,0),V(1.15,high+1.75,0),.05,WOOD);rod(V(-.35,high+1.75,0),V(.35,high+1.75,0),.12,PALE,{sides:8})
   rod(V(.1,high+1.7,.1),V(.1,high+.25,.1),.013,PALE,{sides:4})
+  for(let j=0;j<23;j++)P.add(new T.TorusGeometry(.128+.008*sin(j),.014,5,16),WOOD,-.33+j*.029,high+1.75,0,{ry:PI/2,clean:true})
+  for(const side of [-1,1]){
+   rod(V(side*.44,high+1.75,0),V(side*.39,high+1.75,0),.19,RUST,{sides:20,clean:true})
+   rod(V(side*1.04,high+1.65,0),V(side*1.04,high+1.87,0),.094,IRON,{clean:true})
+  }
+  box(1.19,high+1.57,0,.04,.44,.06,RUST,{clean:true})
+  rod(V(1.16,high+1.36,0),V(1.43,high+1.36,0),.034,WOOD,{clean:true})
   // The lid leans on the kerb, inside face out: hasps, and scratches.
   const o={rx:-.38,ry:0},Lz=1.52,gy=at(0,Lz)
   const on=(x,y,z)=>V(x,gy+.72+y*cos(.38)+z*sin(.38),Lz-y*sin(.38)+z*cos(.38))
@@ -456,12 +551,12 @@ export function create(ctx){
   P.fence(-.55,1.55,.55,1.55,.3)
   P.done()
   // A flat disc that traces the view ray down an imaginary shaft, since the terrain has no hole.
-  const disc=P.put(new T.Mesh(new T.CircleGeometry(.81,28).rotateX(-PI/2),new T.ShaderMaterial({uniforms:shaft,
+  const disc=P.put(new T.Mesh(new T.CircleGeometry(.92,40).rotateX(-PI/2),new T.ShaderMaterial({uniforms:shaft,
    vertexShader:'varying vec3 w,o;void main(){o=position;w=(modelMatrix*vec4(position,1.)).xyz-cameraPosition;gl_Position=projectionMatrix*viewMatrix*vec4(w+cameraPosition,1.);}',
    fragmentShader:`uniform float lit;varying vec3 w,o;
     void main(){
      vec2 p=(vec4(w+cameraPosition,1.)).xz-vec2(${P.X.toFixed(3)},${P.Z.toFixed(3)});vec3 d=normalize(w);
-     float a=max(dot(d.xz,d.xz),1e-5),b=dot(p,d.xz),t=(-b+sqrt(max(0.,b*b-a*(dot(p,p)-.66))))/a;
+     float a=max(dot(d.xz,d.xz),1e-5),b=dot(p,d.xz),t=(-b+sqrt(max(0.,b*b-a*(dot(p,p)-.85))))/a;
      float deep=-t*d.y;vec2 h=p+d.xz*t;
      float course=smoothstep(.0,.12,abs(fract(deep*3.6)-.5))*(.7+.3*sin(floor(deep*3.6)*7.+floor(atan(h.y,h.x)*3.)*5.));
      float joint=smoothstep(.0,.05,abs(fract(atan(h.y,h.x)*3.+.5*floor(deep*3.6+.5))-.5));
@@ -470,7 +565,7 @@ export function create(ctx){
      gl_FragColor=vec4(c,1.);
      #include <colorspace_fragment>
     }`})))
-  disc.position.y+=high+.2
+  disc.position.y+=high+.57
  }
 
  // --- 9. The washing.
@@ -480,10 +575,10 @@ export function create(ctx){
   const line=(x,s)=>{const i=x<0?0:1,t=(x-xs[i])/4.8;return mix(topAt(xs[i]),topAt(xs[i+1]),t)-.22*4*t*(1-t)}
   for(const s of [-.4,.4])for(let x=-4.8;x<4.79;x+=.6)rod(V(x,line(x),s),V(x+.6,line(x+.6),s),.01,DARK,{sides:3})
   const hang=(x,s,w,h,color,cut)=>{
-   const g=new T.PlaneGeometry(w,h,10,8),a=g.attributes.position
+   const g=new T.PlaneGeometry(w,h,42,18),a=g.attributes.position
    for(let i=0;i<a.count;i++){
     const u=a.getX(i),d=(h/2-a.getY(i))/h,X=x+u*(cut?cut(d):1)
-    a.setXYZ(i,X,line(clamp(X,-4.79,4.79))-d*h,s+d*(.1*sin(u*5+x*3)+.09*d))
+    a.setXYZ(i,X,line(clamp(X,-4.79,4.79))-d*h,s+d*(.1*sin(u*5+x*3)+.09*d)+(.026+.024*d)*sin(29*u+2*d+x)+.016*sin(53*u-3*d))
    }
    g.computeVertexNormals();P.add(g,color,0,0,0,{clean:true,plain:true})
    for(const k of [-.42,.42])box(x+k*w,line(x+k*w)+.015,s,.03,.1,.03,PALE)

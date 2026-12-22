@@ -55,8 +55,7 @@ export function create(ctx){
  const lambert=(color,o)=>new T.MeshLambertMaterial({color,...o})
  const bark=wears(0xada69a)?.material||lambert(0x3d3730),rock=rockMesh?.material||lambert(0x3c3c39)
  const sand=sandMesh?.material||lambert(0x6d6455,{vertexColors:true})
- const grove=tail=>scene.children.find(o=>o.isInstancedMesh&&String(o.material.customProgramCacheKey?.()).endsWith(tail))
- const sedge=grove('0.042'),scrub=grove('0.017')
+ const {sedge,scrub}=ctx
  const hemi=scene.children.find(o=>o.isHemisphereLight),suns=scene.children.filter(o=>o.isDirectionalLight)
  const caster=suns.find(o=>o.castShadow),rain=scene.children.find(o=>o.isLineSegments&&o.material.color?.getHex()===0xb1b6b5)
  let shade=0,stale=false                                // the sun's shadow map is baked; ask for a new one sparingly
