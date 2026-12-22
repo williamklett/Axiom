@@ -43,6 +43,7 @@ A natural reading: the three looks are three regimes of the same place.
 | Carry laws out as tools, Metroidvania where power-ups are physics | Reply to that objection | **Dominant**, answers "level 10 needs level 2" |
 | Thermodynamic selection criterion per regime; expand so you can persist | Klett | **Dominant**, gives the missing incentive for expansion |
 | Each law you carry changes you; at the end you are the anomaly | Fable | Open. Candidate ending |
+| Controls change when you cross a border: keybinds remap and you relearn them, possibly while being chased | Judge | Parked. Judge's own verdict: probably terrible for gameplay, kept so it is not lost. A gentler form might work: one control changes meaning per regime (e.g. "hold still" replaces "run"), taught before any chase |
 
 ## Open questions
 
