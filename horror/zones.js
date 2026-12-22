@@ -6,7 +6,7 @@
 // Breaking a law fills that zone's own meter; obeying drains it. Only ctx.kill() ends a take.
 // This module also moves the player: a wind along the dune's crest carries whoever runs west with it.
 import {PLACES} from './places.js'
-const {sin,cos,hypot,atan2,PI,max,min,abs,exp,floor}=Math,TAU=2*PI
+const {sin,cos,hypot,atan2,PI,max,min,abs,floor}=Math,TAU=2*PI
 
 // Seconds, metres, metres per second, degrees where named so.
 export const TUNE={
@@ -15,11 +15,11 @@ export const TUNE={
  deaths:2,learned:30,                  // deaths that earn a clearer tell; seconds survived that end it for good
  head:{kill:4.5,back:100,stones:15,gap:3.3,tufts:150,rags:16},
  bowl:{kill:4,lanterns:34,gutter:2.6,relight:22},
- dune:{kill:4,below:.5,from:41,to:53,row:3.3,step:1.7,wind:2.6},
+ dune:{kill:4.5,below:.5,from:41,to:53,row:3.3,step:1.7,wind:4}, // a run is 4.85 m/s; the wind is added to it
  // The ground pulses every 3 s, not 4: the north knolls lie under the tower's law, which
  // kills after 3.6 s of rest, so a 4 s beat would have taught players to die there.
  knolls:{kill:3.5,hold:4,flip:.6,beat:3,wave:26,tufts:170},
- seam:{perMetre:8,tall:2.6,opacity:.42},
+ seam:{perMetre:8,tall:2.6,opacity:.55},
  veil:.88,tone:.05,low:.42
 }
 // Ellipses {x,z,rx,rz}; the dune is a piece of a ring about the origin {from,to (metres),mid,half (radians)}.
@@ -250,7 +250,7 @@ export function create(ctx){
    fragmentShader:RING+`varying float vDepth,vDry;uniform float uFog;
    void main(){vec2 k=(vAt-vec2(${Z.x.toFixed(1)},${Z.z.toFixed(1)}))/vec2(${Z.rx.toFixed(1)},${Z.rz.toFixed(1)});
     float edge=1.-smoothstep(.7,1.,length(k)),f=vDepth*uFog;
-    float mottle=.6+.4*sin(vAt.x*5.1+sin(vAt.y*3.7)*2.)*sin(vAt.y*4.3);
+    float mottle=.82+.18*sin(vAt.x*5.1+sin(vAt.y*3.7)*2.)*sin(vAt.y*4.3);
     gl_FragColor=vec4(vec3(.62,.8,.6)*.17*ring()*edge*vDry*mottle*exp(-f*f),1.);}`}))
   sheet.renderOrder=1;scene.add(sheet)
   const grass=lambert(KNOLLS,0x7f8a62,.01,0,ragged)
@@ -268,9 +268,9 @@ export function create(ctx){
  // One streak at a time. Changing for less than `flip` seconds does not count as changing.
  const beat={moving:false,held:0,other:0}
  function rhythm(moving,dt){
-  if(moving===beat.moving){beat.held+=dt;beat.other=0;return beat.held>TUNE.knolls.hold}
-  if((beat.other+=dt)>TUNE.knolls.flip){beat.moving=moving;beat.held=beat.other;beat.other=0}
-  return false
+  beat.held+=dt;beat.other=moving===beat.moving?0:beat.other+dt
+  if(beat.other>TUNE.knolls.flip){beat.moving=moving;beat.held=beat.other;beat.other=0}
+  return beat.held>TUNE.knolls.hold
  }
 
  // ============================================================ SEAMS
@@ -292,7 +292,7 @@ export function create(ctx){
   })
   const g=new T.BufferGeometry()
   g.setAttribute('position',new T.Float32BufferAttribute(v,3));g.setAttribute('color',new T.Float32BufferAttribute(c,3))
-  const m=new T.Points(g,new T.PointsMaterial({size:.09,map:glow,vertexColors:true,transparent:true,depthWrite:false,opacity:TUNE.seam.opacity}))
+  const m=new T.Points(g,new T.PointsMaterial({size:.11,map:glow,vertexColors:true,transparent:true,depthWrite:false,opacity:TUNE.seam.opacity}))
   scene.add(m);return m
  })()
 

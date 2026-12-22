@@ -20,7 +20,7 @@ export const TUNE={
   reach:2.2,warn:3.2,movers:2,moveAt:[50,170],moveFrom:30,moveBy:[3,7]},
  pits:{count:6,r:[.85,1.45],trip:.8,hop:.35,gap:14,reachX:40,reachZ:48,line:2.2,spawn:6,relay:6,door:6,
   fall:.6,dark:.3,deep:.95,rise:.7,toss:3,drop:-9,hear:9,echo:1.2,
-  bowl:{x:36,z:44,r:1.8,within:9,hear:13,eyes:2.5,nerve:1.1}},         // the one in the crater: larger, and occupied
+  bowl:{x:36,z:44,r:1.7,within:9,hear:13,eyes:2.5,nerve:1.1}},         // the one in the crater: larger, and occupied
  pockets:{light:{g:3.6,fall:1.8},slide:.8,sea:.3,drift:[2,4.5],drops:170,pebbles:7,see:16,
   // rain: how much of the island's own rain is left while you stand inside
   list:[{kind:'light',x:-13,z:13,r:5,rain:.12},{kind:'heavy',x:12,z:12,r:4.5,rain:1},{kind:'still',x:-17,z:-14,r:5.5,rain:0},
@@ -471,11 +471,11 @@ export function create(ctx){
   const holds=list.map(p=>[p.x,p.z,p.r+1])
   // The crater gets its own: the largest, on the floor of the Bowl, as near the middle as things allow.
   {
-   const B=C.bowl,wide=(x,z)=>{let lo=99,hi=-99;for(let i=0;i<12;i++){const y=land(x+B.r*1.3*cos(i*PI/6),z+B.r*1.3*sin(i*PI/6));lo=min(lo,y);hi=max(hi,y)}return hi-lo<1&&lo>.5}
+   const B=C.bowl,wide=(x,z)=>{let lo=99,hi=-99;for(let i=0;i<12;i++){const y=land(x+B.r*1.3*cos(i*PI/6),z+B.r*1.3*sin(i*PI/6));lo=min(lo,y);hi=max(hi,y)}return hi-lo<1.3&&lo>.35}
    const stone=(x,z)=>{for(let a=-B.r;a<=B.r;a+=.5)for(let b=-B.r;b<=B.r;b+=.5)if(stony.has(cell(x+a,z+b)))return true;return false}
    for(let i=0;i<600;i++){
     const a=i*2.39996,d=B.within*sqrt(i/600),x=B.x+d*cos(a),z=B.z+d*sin(a)
-    if(solid(x,z,B.r+.7)||stone(x,z)||!wide(x,z)||list.some(p=>hypot(x-p.x,z-p.z)<8)||(sites.PLACES??[]).some(p=>hypot(x-p.x,z-p.z)<B.r+.9+p.r*.75)||
+    if(solid(x,z,B.r+.7)||stone(x,z)||!wide(x,z)||list.some(p=>hypot(x-p.x,z-p.z)<8)||(sites.PLACES??[]).some(p=>hypot(x-p.x,z-p.z)<B.r+.9+p.r*.6)||
      (ctx.shared?.hides||[]).some(h=>hypot(x-h.x,z-h.z)<B.r+h.r))continue
     list.push({x,z,r:B.r,bowl:true});break
    }
@@ -727,7 +727,7 @@ export function create(ctx){
   for(const {kind,x,z,r,rain} of C.list)for(let i=0;i<700;i++){ // nearest good ground to where it was asked for
    const a=i*2.39996,d=.75*sqrt(i),u=x+d*cos(a),v=z+d*sin(a)
    if(!fits(u,v,r))continue
-   list.push({kind,k:K[kind],r,rain,hx:u,hz:v,x:u,z:v,y:ground(u,v),dx:1,dz:0});break
+   list.push({kind,k:K[kind],r,rain,hx:u,hz:v,x:u,z:v,y:land(u,v),dx:1,dz:0});break
   }
   const M=list.length,slots=max(1,M)
   // Rain, five ways, in one draw call. All motion is in the vertex shader.
@@ -818,7 +818,7 @@ export function create(ctx){
     list.forEach((p,i)=>{                               // a few metres from where it was last time
      p.x=p.hx;p.z=p.hz
      if(s.take>1)for(let j=0;j<24;j++){const a=random()*TAU,d=between(C.drift),x=p.hx+d*cos(a),z=p.hz+d*sin(a);if(fits(x,z,p.r,p)){p.x=x;p.z=z;break}}
-     p.y=ground(p.x,p.z)
+     p.y=land(p.x,p.z)
      const a=atan2(-p.z,-p.x)+between([-.7,.7]);p.dx=cos(a);p.dz=sin(a) // slide inland, never at the water
      place[i].set(p.x,p.y,p.z,p.r);law[i].set(p.k,p.dx,p.dz);scatter(i,s.elapsed)
     })
@@ -937,15 +937,15 @@ export function create(ctx){
     objectNormal=normalize(objectNormal+vec3(h0-hx,0.,h0-hz)/.14);`)
     .replace('#include <begin_vertex>','#include <begin_vertex>\n transformed.y+=h0;vLow=h0;')
     .replace('#include <uv_vertex>',`#include <uv_vertex>
-    vStill=uv;
     #ifdef USE_MAP
+     vStill=vMapUv;
      vMapUv+=(mapTransform*vec3(-aFlow.x,aFlow.y,0.)).xy*uRun[int(aFlow.w+.5)]/188.;
     #endif
     #ifdef USE_BUMPMAP
      vBumpMapUv+=(bumpMapTransform*vec3(-aFlow.x,aFlow.y,0.)).xy*uRun[int(aFlow.w+.5)]/188.;
     #endif`)
    sh.fragmentShader='varying vec2 vStill;varying float vLow;\n'+sh.fragmentShader
-    .replace(/texture2D\(contactMap,[^)]*\)/,'texture2D(contactMap,vStill)')
+    .replace('contactMap,vMapUv','contactMap,vStill')        // contact shade stays put while the sand moves
     .replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.rgb*=mix(.32,1.12,smoothstep(-.02,.26,vLow));')
   }
   skin.customProgramCacheKey=()=>'living-shifting-'+K

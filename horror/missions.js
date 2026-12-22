@@ -21,7 +21,7 @@ const TUNE={
  rings:3,ringApart:40,ringShack:12,    // m between any two rings, and from the shack
  ringThreat:.5,ringDraw:5,ringFade:9,  // threat after a ring, seconds held, seconds until it can ring again
  goal:2,                               // signal the mast wants
- runSpeed:5,crackAfter:1.5,warnAt:.6,  // lens: speed that hurts it, total seconds, first warning
+ runSpeed:2.8,crackAfter:1.5,warnAt:.6,// lens: speed that hurts it (footing.mjs: walk 1.88, run 4.85), total s, first warning
  lower:5,line:3.6,endStill:3,          // camcorder hold, seconds per played line, stillness before the ending
  hud:.25,volume:.2,
  cell:.25,minGround:.4,                // search grid for places a player can really stand
@@ -323,7 +323,8 @@ export function create(ctx){
  }
  function goIn(){
   if(!ending)return
-  if(s.speed>TUNE.still||!at(door,TUNE.door)){ending=0;return say('Stay still.')}
+  if(!at(door,TUNE.door)||(s.speed>TUNE.still&&ending>.7)){ending=0;return say('Stay still.')}
+  if(s.speed>TUNE.still&&ending>.4)return void(ending+=s.dt)   // let the last footstep settle
   if((ending+=s.dt)<TUNE.endStill)return
   act=4;t=0;ending=0;cardUp=false
   bell.held=lens.held=tape.held=false

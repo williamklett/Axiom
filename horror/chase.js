@@ -35,7 +35,7 @@ export const TUNE={
   first:120,firstSpread:60,every:90,everySpread:150,         // seconds between glimpses
   sprint:false,                                              // the rare attack; everything from chance to backMax belongs to it
   light:true,                                                // a pinprick when your torch is on
-  glide:2.2,settleY:1.5,                                     // how loosely it follows you, and the ground
+  glide:2.2,slack:3,settleY:4,cliff:1,                      // how loosely it follows you, and the ground; too steep and it is gone
   near:55,far:80,viewFrom:.12,viewTo:.6,low:.6,              // where it may stand; the highest spot found wins
   min:8,max:20,fade:.3,away:1.5,cone:.68,        // how a glimpse ends
   chance:1/6,notBefore:3,calm:.3,settle:3,                   // when it may stop copying; counted per session
@@ -321,7 +321,7 @@ export function create(ctx){
   let best=-1
   for(let i=0;i<20;i++){
    const off=(M.viewFrom+random()*(M.viewTo-M.viewFrom))*(random()<.5?-1:1)
-   const a=atan2(-sy,-cy)+off,r=M.near+2+random()*(M.far-M.near-4),x=player.x+sin(a)*r,z=player.z+cos(a)*r
+   const a=atan2(-sy,-cy)+off,r=M.near+M.slack+random()*(M.far-M.near-2*M.slack),x=player.x+sin(a)*r,z=player.z+cos(a)*r
    if(hypot(x,z)>TUNE.edge||ground(x,z)<max(M.low,best)||!open(x,z)||!clearView(x,z))continue
    best=ground(x,z);mir.x=x;mir.z=z
   }
@@ -338,7 +338,7 @@ export function create(ctx){
  function glide(yaw,dt){
   const m=2*(mx*mir.nx+mz*mir.nz)
   mir.tx+=mx-m*mir.nx;mir.tz+=mz-m*mir.nz
-  let dx=mir.tx-player.x,dz=mir.tz-player.z,d=hypot(dx,dz),r=clamp(d,M.near+1,M.far-1)/d
+  let dx=mir.tx-player.x,dz=mir.tz-player.z,d=hypot(dx,dz),r=clamp(d,M.near+M.slack,M.far-M.slack)/d
   mir.tx=player.x+dx*r;mir.tz=player.z+dz*r
   const q=ease(M.glide,dt)
   mir.x+=(mir.tx-mir.x)*q;mir.z+=(mir.tz-mir.z)*q
@@ -363,7 +363,7 @@ export function create(ctx){
    if(mir.mode==='copy'){
     glide(s.yaw,dt);if(lamp)lamp.visible=M.light&&torch.visible
     // Rule 2: a glimpse. Out of time, unwatched, or out of land: gone.
-    if(mir.age>mir.life||mir.away>M.away||ground(mir.x,mir.z)<.04||hypot(mir.x,mir.z)>TUNE.edge)vanish()
+    if(mir.age>mir.life||mir.away>M.away||ground(mir.x,mir.z)<.04||hypot(mir.x,mir.z)>TUNE.edge||abs(ground(mir.x,mir.z)-mir.y)>M.cliff)vanish()
     // Rule 3: rarely, it stops copying. It does so only while you are moving and watching.
     else if(mir.turns&&mir.age>M.settle&&moving&&looking&&calm&&open(mir.x,mir.z)&&claim('mirror')){
      mir.mode='tell';mir.since=0;mir.moving=0;mir.face=toPlayer(mir)
@@ -412,8 +412,8 @@ export function create(ctx){
   }
   draw(mir,dt,stride,mir.alpha)
   // Height drifts too, so rough ground never makes it bob.
-  const y=max(0,ground(mir.x,mir.z));mir.y=clamp(mir.y+(y-mir.y)*ease(M.settleY,dt),y-.4,y+.4)
-  if(mir.mode==='copy'||mir.mode==='fade')mir.group.position.y=mir.y
+  if(mir.mode==='copy')mir.y+=(ground(mir.x,mir.z)-mir.y)*ease(M.settleY,dt)
+  if(mir.mode==='copy'||mir.mode==='fade'&&!M.sprint)mir.group.position.y=mir.y
  }
 
  return {

@@ -1,11 +1,27 @@
 // Things that do not belong here, and the small ways they change between takes.
-// Nothing in this file is dangerous. That is the point of it.
+// Nothing in this file is dangerous. That is the point of it. Each does one small thing:
+//  ring of shoes   one more pair every take. Stand still in the middle for 5 s: every changed thing is marked, from there only
+//  ring with a gap the gap points at the nearest sea
+//  school chairs   one more every take, all facing the way the Head wants you to face
+//  swing           moves by itself; its creak quickens when something is hunting; near it threat fades (ctx.shared.masked)
+//  bicycle         closer to the lighthouse every take; it points at the next thing you need
+//  raincoats       five hooks. One is empty while the Waver is out; its coat comes back wet when the Waver is destroyed
+//  telephone       rings when left. Answer it and it plays your own footsteps back, late
+//  machine         loses power while something is hunting
+//  television      one stroke on the screen for each change not yet noticed
+//  doorframe       walk through it and it shuts behind you
+//  table for six   one candle lit for each relay
+//  wardrobe        opens while unwatched; once wide, standing in front of it hides you
+//  bed             warm. The first time you stand by it in a take, nothing may kill you for 10 s
+//  refrigerator    no power, but its light shows what is behind you
+//  mirror          shows what is behind you too, and leaves things out
 import {Reflector} from 'three/examples/jsm/objects/Reflector.js'
 import * as sites from './places.js'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
-const {sin,cos,tan,abs,atan,atan2,hypot,max,min,round,floor,sqrt,sign,PI}=Math
+const {sin,cos,tan,abs,ceil,atan,atan2,hypot,max,min,round,floor,sqrt,sign,PI}=Math
 const pick=a=>a[floor(Math.random()*a.length)]
 const between=(a,b)=>a+Math.random()*(b-a)
+const exp2=x=>Math.exp(-x*x)
 const smooth=(a,b,v)=>{const t=max(0,min(1,(v-a)/(b-a)));return t*t*(3-2*t)}
 
 export function create(ctx){
@@ -154,10 +170,12 @@ export function create(ctx){
   o.receiveShadow=true;o.renderOrder=1;scene.add(o)
  }
  const radius=1.32
- function ring(count,gap){
-  const pairs=styles.slice(0,count).map(pair)
-  const spare=pair({color:'#0f1011',lace:'#0b0b0b',L:.3});spare.visible=false
-  return {parts:[...pairs,spare],pairs,spare,gap,mode:'',odd:0,jitter:Array.from({length:14},()=>[(rand()-.5)*.17,(rand()-.5)*.09,(rand()-.5)*.3])}
+ const mine=(()=>{let g=null;return ()=>solid(g??=pair({type:'boot',color:'#20242a',L:.3,sole:'#0c0c0c'}).geometry)})() // the player's own, again and again
+ function ring(kinds,most,gap){
+  const pairs=kinds.map(pair),spare=pair({color:'#0f1011',lace:'#0b0b0b',L:.3})
+  while(pairs.length<most)pairs.push(mine())
+  spare.visible=false
+  return {parts:[...pairs,spare],pairs,spare,gap,own:kinds.length,count:kinds.length,mode:'',odd:0,flip:0,stood:0,jitter:Array.from({length:20},()=>[(rand()-.5)*.17,(rand()-.5)*.09,(rand()-.5)*.3])}
  }
 
  // ---------- wrong objects ----------
@@ -176,7 +194,9 @@ export function create(ctx){
   sheet(.013,(x,t,d)=>[x*.2*(1-.12*(2*t-1)**6),.452+d-.012*(1-x*x)*sin(PI*t)-.03*smooth(.75,1,t),-.19+t*.4,.9+.1*sin(t*40+x*3)])
   sheet(.012,(x,t,d)=>[-x*.205*(1-.15*(2*t-1)**6),.62+t*.2,-.215-.05*t-.035*(1-x*x)+d,.9+.1*sin(x*30+t*4)])
   k.put(box(.36,.012,.36,.004),'#6d4925',[0,.44,0],.2)
-  return {parts:[k.mesh()]}
+  const row=new T.InstancedMesh(k.geometry(),paint,14)
+  row.castShadow=row.receiveShadow=true;row.count=0
+  return {parts:[row],row,odd:-1}
  }
  function shopfront(kind){
   const [c,g]=board(176,288)
@@ -245,7 +265,7 @@ export function create(ctx){
   for(const z of [-1,1])d.put(new T.SphereGeometry(.03,12,8),'#8d7a4a',[.36,1.03,z*.06],1,.2)
   d.put(box(.07,.14,.05),'#2a2622',[.36,1,0],.4)
   const door=d.mesh();door.visible=false
-  return {parts:[k.mesh(),door],alts:[{set:on=>{door.visible=on},text:'there is a door in it, and it is shut',wall:true}]}
+  return {parts:[k.mesh(),door],door,alts:[{set:on=>{door.visible=on},text:'there is a door in it, and it is shut',wall:true}]}
  }
  function swing(){
   const red='#7e3327',link='#73716a',k=kit(.4),t=.036
@@ -262,7 +282,29 @@ export function create(ctx){
   for(const d of [0,.02])s.put(loft(13,5,(i,j)=>{const x=i/6-1;return [x*.25,-1.74+d-.075*(1-x*x),((d?j:4-j)/2-1)*.085*(1-.2*x**6)]}),'#191817',[],.7)
   for(const x of [-.25,.25])s.put(box(.03,.03,.1),link,[x,-1.73,0],.8,.7)
   const seat=s.mesh();seat.position.y=2.25
-  return {parts:[k.mesh(),seat],seat}
+  const girl=sitter();girl.visible=false;seat.add(girl)
+  return {parts:[k.mesh(),seat],seat,girl}
+ }
+ // A child, sitting, seen from behind. Front is +z; the seat is at y=-1.72.
+ function sitter(){
+  const k=kit(0),dress='#75706a',hair='#15100d',pale='#8d7f74',shoe_='#0d0c0c'
+  const body=[[-1.71,.15,.12],[-1.62,.155,.12],[-1.5,.11,.085],[-1.4,.105,.08],[-1.3,.125,.078],[-1.24,.11,.066],[-1.21,.045,.045]]
+  k.put(loft(body.length,18,(i,j)=>{const [y,a,b]=body[i],t=j/18*2*PI,f=1+(i<2?.06*sin(t*6):0);return [sin(t)*a*f,y,cos(t)*b*f,.8+.2*sin(t*6)]},true),dress,[],.1)
+  // Skirt over the knees, falling at the front.
+  k.put(loft(7,14,(i,j)=>{const t=i/6,a=j/14*2*PI,w=.14+.035*t,h=.075-.01*t,drop=.16*max(0,t-.72)/.28;return [cos(a)*w*(1+.05*sin(a*5)*t),-1.655+sin(a)*h-drop+.012*sin(a*4)*t,-.02+.3*t-.03*max(0,t-.8),.8+.2*sin(a*5)]},true),dress,[],.1)
+  for(const s of [-1,1]){
+   k.put(pipe([[s*.065,-1.68,.24],[s*.068,-1.72,.285],[s*.07,-1.9,.27],[s*.068,-2.0,.235]],.029,10,7),pale,[],.15)
+   k.put(rod(.034,.07,.031,9),'#b5b0a4',[s*.068,-1.99,.238],.1)
+   k.put(new T.SphereGeometry(.05,12,8).scale(.72,.62,1.35),shoe_,[s*.069,-2.04,.268,.25],.9);k.put(box(.075,.014,.014,.005),shoe_,[s*.069,-2.0,.262],.9)
+   // Puffed sleeve, thin arm, a hand round the chain.
+   k.put(new T.SphereGeometry(.052,10,8),dress,[s*.135,-1.285,0],.1);k.put(pipe([[s*.14,-1.3,0],[s*.215,-1.37,.05],[s*.235,-1.24,.05],[s*.232,-1.13,.012]],.019,12,6),pale,[],.15);k.put(new T.SphereGeometry(.027,8,6),pale,[s*.23,-1.115,.006],.15)
+  }
+  k.put(rod(.034,.08,.038,9),pale,[0,-1.19,0],.15);k.put(new T.SphereGeometry(.09,16,12).scale(.92,1.08,1),pale,[0,-1.075,.012],.15)
+  // Long wet hair, parted, down to the small of the back.
+  k.put(new T.SphereGeometry(.102,18,12,0,2*PI,0,PI*.62).scale(.97,1.08,1.03),hair,[0,-1.068,-.008,-.32],.5)
+  for(const d of [0,1])k.put(loft(9,11,(i,j)=>{const t=i/8,u=(d?j:10-j)/5-1,w=.094+.022*sin(PI*t)-.035*smooth(.75,1,t);return [u*w,-1.44+.02*abs(sin(j*2.1))*(1-t)+(1-(1-t))*0+t*.42-.0,-.075-.04*(1-u*u)-.012*sin(j*2.4)*(1-t)+(d?0:.014),.65+.35*sin(j*2.4+1)]}),hair,[],.5)
+  k.put(box(.075,.03,.02,.008),'#5d2226',[0,-1.02,-.112,.2],.3)
+  return k.mesh()
  }
  const [screen,sg]=board(64,48),snow=sg.createImageData(64,48)
  snow.data.fill(255)
@@ -324,13 +366,14 @@ export function create(ctx){
   for(const s of [-1,1]){k.put(rod(.036,2.3,.045,9),post,[s*2.02,1,0,0,0,-s*.05],.15);k.put(box(.05,.05,.5),post,[s*2.075,2.06,0],.15);k.put(pipe([[s*2.07,2.05,0],[s*2.5,1,0],[s*2.85,-.1,0]],.006,6,4),'#8b8672')}
   const sag=x=>2.03-.13*(1-(x/2.07)**2)
   k.put(pipe(Array.from({length:11},(_,i)=>{const x=(i-5)*.414;return [x,sag(x),0]}),.007,24,5),'#a39c84')
-  for(let i=0;i<6;i++){
-   const o=solid(coat),x=-1.5+i*.6;o.position.set(x,sag(x)-.045,0);coats.push(o)
-   if(i<5)for(const d of [-.018,.018])k.put(box(.012,.075,.02,.003),'#9c7d55',[x+d,sag(x)-.01,0])
+  for(let i=0;i<5;i++){
+   const o=solid(coat),x=-1.5+i*.75;o.position.set(x,sag(x)-.045,0);coats.push(o)
+   for(const d of [-.018,.018])k.put(box(.012,.075,.02,.003),'#9c7d55',[x+d,sag(x)-.01,0])
   }
-  const feet=solid(boots),hung=coats[2].position.y;feet.visible=coats[5].visible=false;feet.position.set(coats[2].position.x,0,.02)
-  return {coats,feet,parts:[k.mesh(),...coats,feet],alts:[
-   {set:on=>{coats[5].visible=on},text:'there were five of them'},
+  const feet=solid(boots),hung=coats[2].position.y;feet.visible=false;feet.position.set(coats[2].position.x,0,.02)
+  // Water off the hem of the one that has been out.
+  const drops=new T.Mesh(new T.OctahedronGeometry(.012,0).scale(.7,1.8,.7),new T.MeshPhongMaterial({color:0x4d5a5c,specular:0xaababa,shininess:90}));drops.visible=false
+  return {coats,feet,drops,hem:coats[4].position.y-1.24,dripX:coats[4].position.x,parts:[k.mesh(),...coats,feet,drops],alts:[
    {set:on=>{feet.visible=on;coats[2].position.y=on?1.47:hung},text:'one of them is wearing boots'}]}
  }
  function supper(){
@@ -364,7 +407,8 @@ export function create(ctx){
    return c.mesh()
   }
   const tucked=seats(false),away=seats(true);away.visible=false
-  return {parts:[k.mesh(),tucked,away],alts:[{set:on=>{away.visible=on;tucked.visible=!on},text:'they have all just stood up'}]}
+  const flames=[[-.32,.05],[.34,.11]].map(([x,h])=>{const o=new T.Mesh(new T.SphereGeometry(.011,8,8).scale(1,2.3,1),new T.MeshBasicMaterial({color:0xd98a3c}));o.position.set(x,.93+h,0);o.visible=false;return o})
+  return {flames,parts:[k.mesh(),tucked,away,...flames],alts:[{set:on=>{away.visible=on;tucked.visible=!on},text:'they have all just stood up'}]}
  }
  function telephone(){
   const k=kit(.5),old='#5a4c3b',black='#121211',bone='#c4bca0'
@@ -417,9 +461,51 @@ export function create(ctx){
   lean.add(k.mesh(),front)
   return {parts:[lean],front,alts:[{spin:true,text:'the wheel is still turning'}]}
  }
- // The looking glass is real, except that it leaves something out.
- let omitted=null,extra=false
- const hiddenBefore=[]
+ // Real reflections. The mirror's leaves something out; the refrigerator's does not.
+ let extra=false
+ function looking(w,h,lies,tint){
+  const hidden=[],before=[]
+  let listed=false
+  const pane=new Reflector(new T.PlaneGeometry(w,h),{textureWidth:384,textureHeight:512,multisample:0,shader:{
+   uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},haze:{value:null},grime:{value:null},tint:{value:null},size:{value:null},density:{value:.014},live:{value:0},lamp:{value:0}},
+   vertexShader:`uniform mat4 textureMatrix;varying vec4 at;varying vec2 st;varying float deep;
+    void main(){st=uv;at=textureMatrix*vec4(position,1.);vec4 p=modelViewMatrix*vec4(position,1.);deep=-p.z;gl_Position=projectionMatrix*p;}`,
+   fragmentShader:`uniform sampler2D tDiffuse,grime;uniform vec3 haze,tint;uniform vec2 size;uniform float density,live,lamp;
+    varying vec4 at;varying vec2 st;varying float deep;
+    void main(){
+     vec3 dirt=texture2D(grime,st*vec2(.8,1.7)).rgb;
+     // Silvering has gone at the edges and along the bottom.
+     vec2 e=min(st,1.-st)*size;
+     float bad=1.-smoothstep(0.,.13,min(e.x,e.y)+.22*(dirt.g-.62))+.55*(1.-smoothstep(0.,.2,st.y));
+     vec2 bend=(dirt.rg-.7)*.004;
+     vec3 c=mix(haze*.34,texture2D(tDiffuse,at.xy/at.w+bend).rgb*tint,live);
+     c=mix(c,vec3(.028,.024,.019),clamp(bad,0.,.93)*(1.-lamp))*(.72+.36*dirt.g);
+     c=c*(1.+lamp*1.6)+lamp*vec3(.05,.062,.05)*(.35+.65*st.y)*dirt.g;
+     float f=density*deep;
+     gl_FragColor=vec4(mix(haze,c,exp(-f*f)),1.);
+     #include <colorspace_fragment>
+    }`}})
+  const reflect=pane.onBeforeRender,u=pane.material.uniforms
+  u.haze.value=scene.fog?.color??new T.Color(0x647475);u.grime.value=grime;u.tint.value=tint;u.size.value=new T.Vector2(w,h)
+  pane.onBeforeRender=function(gl,world,camera){
+   if(camera!==cam||u.live.value<=0)return // never from inside another reflection
+   if(!listed){ // other mirrors, and here the lighthouse
+    listed=true
+    world.traverse(o=>{if(o!==pane&&o.isReflector)hidden.push(o)})
+    if(lies)for(const o of world.children)if((o.isMesh||o.isSprite)&&hypot(o.position.x-ctx.tower.x,o.position.z-ctx.tower.z)<4.4)hidden.push(o)
+   }
+   for(let i=0;i<hidden.length;i++){before[i]=hidden[i].visible;hidden[i].visible=false}
+   const seen=lies&&extra
+   if(seen){ // someone stands behind you, but only in here
+    const it=byId('mirror'),dx=player.x-it.x,dz=player.z-it.z,d=hypot(dx,dz)||1,px=player.x+dx/d*1.5-dz/d*.62,pz=player.z+dz/d*1.5+dx/d*.62
+    stranger.visible=true;stranger.position.set(px,ground(px,pz)-.04,pz);stranger.rotation.y=atan2(-dx,-dz)
+   }
+   reflect.call(this,gl,world,camera)
+   if(seen)stranger.visible=false
+   for(let i=0;i<hidden.length;i++)hidden[i].visible=before[i]
+  }
+  return pane
+ }
  function mirror(){
   const k=kit(.4),gilt='#7b6233',worn='#91743d',w=.64,h=1.72
   for(const s of [-1,1]){
@@ -429,45 +515,50 @@ export function create(ctx){
   for(const y of [.08,h+.16]){k.put(box(w+.14,.08,.05,.014),gilt,[0,y,0],.8);k.put(box(w+.03,.03,.066,.012),worn,[0,y,0],.8)}
   for(let i=0;i<9;i++){const a=(i-4)*.3;k.put(new T.SphereGeometry(.05,8,6).scale(1,1.7,.5),gilt,[.17*sin(a),h+.2+.1*cos(a),0,0,0,-a],.8)}
   k.put(box(w+.04,h+.04,.02),'#2b231a',[0,h/2+.12,-.022],.1)
-  const pane=new Reflector(new T.PlaneGeometry(w,h),{textureWidth:384,textureHeight:512,multisample:0,shader:{
-   uniforms:{color:{value:null},tDiffuse:{value:null},textureMatrix:{value:null},haze:{value:null},grime:{value:null},density:{value:.014},live:{value:0}},
-   vertexShader:`uniform mat4 textureMatrix;varying vec4 at;varying vec2 st;varying float deep;
-    void main(){st=uv;at=textureMatrix*vec4(position,1.);vec4 p=modelViewMatrix*vec4(position,1.);deep=-p.z;gl_Position=projectionMatrix*p;}`,
-   fragmentShader:`uniform sampler2D tDiffuse,grime;uniform vec3 haze;uniform float density,live;
-    varying vec4 at;varying vec2 st;varying float deep;
-    void main(){
-     vec3 dirt=texture2D(grime,st*vec2(.8,1.7)).rgb;
-     // Silvering has gone at the edges and along the bottom.
-     vec2 e=min(st,1.-st)*vec2(.64,1.72);
-     float bad=1.-smoothstep(0.,.13,min(e.x,e.y)+.22*(dirt.g-.62))+.55*(1.-smoothstep(0.,.2,st.y));
-     vec2 bend=(dirt.rg-.7)*.012;
-     vec3 c=mix(haze*.34,texture2D(tDiffuse,at.xy/at.w+bend).rgb*vec3(.78,.84,.8),live);
-     c=mix(c,vec3(.028,.024,.019),clamp(bad,0.,.93))*(.72+.36*dirt.g);
-     float f=density*deep;
-     gl_FragColor=vec4(mix(haze,c,exp(-f*f)),1.);
-     #include <colorspace_fragment>
-    }`}})
-  pane.position.set(0,h/2+.12,.004)
-  const reflect=pane.onBeforeRender,u=pane.material.uniforms
-  u.haze.value=scene.fog?.color??new T.Color(0x647475);u.grime.value=grime
-  pane.onBeforeRender=function(gl,world,camera){
-   if(camera!==cam||u.live.value<=0)return // never from inside another reflection
-   if(!omitted){ // the lighthouse, and any other mirror
-    omitted=world.children.filter(o=>o!==pane&&(o.isReflector||(o.isMesh||o.isSprite)&&hypot(o.position.x-ctx.tower.x,o.position.z-ctx.tower.z)<4.4))
-   }
-   for(let i=0;i<omitted.length;i++){hiddenBefore[i]=omitted[i].visible;omitted[i].visible=false}
-   const {x,y,z}=stranger.position,ry=stranger.rotation.y,stood=stranger.visible
-   if(extra){ // someone stands behind you, but only in here
-    const it=byId('mirror'),dx=player.x-it.x,dz=player.z-it.z,d=hypot(dx,dz)||1,px=player.x+dx/d*1.5-dz/d*.62,pz=player.z+dz/d*1.5+dx/d*.62
-    stranger.visible=true;stranger.position.set(px,ground(px,pz)-.04,pz);stranger.rotation.y=atan2(-dx,-dz);stranger.updateMatrixWorld()
-   }
-   reflect.call(this,gl,world,camera)
-   if(extra){stranger.visible=stood;stranger.position.set(x,y,z);stranger.rotation.y=ry;stranger.updateMatrixWorld()}
-   for(let i=0;i<omitted.length;i++)omitted[i].visible=hiddenBefore[i]
-  }
+  const pane=looking(w,h,true,V(.78,.84,.8));pane.position.set(0,h/2+.12,.004)
   // Tipped back, so that it takes in the skyline.
   const stance=new T.Group();stance.rotation.x=-.13;stance.add(k.mesh(),pane)
   return {parts:[stance],pane,alts:[{set:on=>{extra=on},text:'somebody is standing behind you in it',near:true}]}
+ }
+ // Round-shouldered, enamel, its flex lying in the sand. The back wall is not a wall.
+ function refrigerator(){
+  const k=kit(.5),enamel='#b9b7a6',W=.66,H=1.5,D=.6,wall=.055
+  for(const s of [-1,1])k.put(box(wall,H,D,.03),enamel,[s*(W-wall)/2,H/2+.08,0],.7,.4)
+  k.put(box(W,wall+.02,D,.03),enamel,[0,H+.055,0],.7,.4);k.put(box(W,.2,D,.03),enamel,[0,.18,0],.7,.7);k.put(box(W,H,.03,.01),'#4e4d46',[0,H/2+.08,-D/2],.2,.6)
+  for(const x of [-.25,.25])for(const z of [-.2,.2])k.put(rod(.025,.09,.02,8),'#1b1b1a',[x,.04,z])
+  for(const s of [-1,1])k.put(box(.012,H-.36,D-.12,.004),'#c9cabb',[s*(W/2-wall-.004),H/2+.14,.02],.7)
+  for(const y of [.62,.98]){for(let i=0;i<9;i++)k.put(rod(.003,D-.2,.003,5),chrome,[(i-4)*.062,y,.06,PI/2],1,.5);k.put(rod(.004,W-.12,.004,5),chrome,[0,y,.24,0,0,PI/2],1,.5)}
+  k.put(turned([[0,0],[.034,0],[.036,.12],[.016,.17],[.015,.21],[0,.21]],12),'#c5c4b4',[.15,.625,.12],.9) // one bottle of milk
+  k.put(pipe([[.2,.12,-.3],[.3,.03,-.42],[.15,.03,-.62],[.42,.015,-.8]],.009,16,5),'#10100f');k.put(box(.045,.03,.05),'#10100f',[.43,.02,-.83,0,.6])
+  const d=kit(.5)
+  d.put(box(W-.01,H-.22,.07,.035),enamel,[(W-.01)/2,H/2+.17,.035],.75,.45);d.put(box(W-.12,H-.34,.02,.01),'#c9cabb',[(W-.01)/2,H/2+.17,-.004],.6)
+  d.put(pipe([[W-.09,.95,.07],[W-.085,.97,.115],[W-.085,1.13,.115],[W-.09,1.15,.07]],.011,12,7),chrome,[],1,.5);d.put(box(.13,.03,.01,.004),chrome,[.17,1.33,.073],1,.4)
+  const leaf=d.mesh();leaf.position.set(-W/2+.005,0,D/2)
+  const pane=looking(W-.13,H-.32,false,V(.95,1,.9));pane.position.set(0,H/2+.15,-D/2+.03)
+  return {parts:[k.mesh(),leaf,pane],leaf,pane,open:0,alts:[{set:()=>{},gape:true,text:'someone left it open'}]}
+ }
+ // Made with hospital corners. There is a shape in it.
+ function bed(){
+  const k=kit(.35),iron='#4e4a43',linen='#aaa596',wool='#56605f',W=.92,L=1.95
+  for(const z of [-L/2,L/2]){
+   const top=z<0?1.02:.76
+   for(const s of [-1,1]){k.put(rod(.019,top,.019,9),iron,[s*W/2,top/2,z],.6,.8);k.put(new T.SphereGeometry(.032,10,8),'#8d7a4a',[s*W/2,top+.02,z],1,.3)}
+   for(const y of [.42,top-.06])k.put(rod(.012,W,.012,8),iron,[0,y,z,0,0,PI/2],.6,.8)
+   for(let i=1;i<7;i++)k.put(rod(.007,top-.5,.007,6),iron,[(i/7-.5)*W,(top+.36)/2,z],.6,.8)
+  }
+  for(const s of [-1,1])k.put(box(.03,.05,L),iron,[s*W/2,.36,0],.5,.8)
+  k.put(box(W-.04,.17,L-.06,.05),linen,[0,.46,0],.05)
+  // A pillow with the dent of a head.
+  k.put(loft(9,13,(i,j)=>{const u=j/6-1,v=i/4-1,b=(1-u**4)*(1-v**4);return [-u*.33,.55+.115*sqrt(max(0,b))-.06*exp2(u*2.6)*exp2(v*2.4),-.72+v*.19]}),linen,[],.05)
+  k.put(loft(4,12,(i,j)=>{const u=1-j/5.5;return [u*(W/2+.012),.565+.012*(1-u*u)+(i%3?.012:0),-.47+i*.055]}),linen,[],.05)
+  const cover=f=>{const c=kit(.35);c.put(loft(30,27,(i,j)=>{
+    const u=1-j/13,v=i/29,x=u*(W/2+.03),side=max(0,abs(u)-.86)/.14
+    return [x-sign(u)*side*.02,f(u*1.15,v)-side*.3-(v>.96?(v-.96)*5:0),-.34+v*1.31,1-.25*side]
+   }),wool,[],.04);return c.mesh()}
+  // Somebody on their back, knees a little up.
+  const lying=cover((u,v)=>.575+.17*exp2(u*2.1)*smooth(-.1,.12,v)*(1-.45*smooth(.3,.55,v))+.1*exp2((abs(u)-.25)*5)*smooth(.4,.6,v)*smooth(.86,.66,v)+.13*exp2((abs(u)-.2)*6)*exp2((v-.91)*16))
+  const risen=cover((u,v)=>.565+.016*sin(u*9+v*20)+.012*sin(v*47)+(u>.1?.13*smooth(.1,.6,u)*smooth(.95,.2,v):0));risen.visible=false
+  return {parts:[k.mesh(),lying,risen],lying,risen,alts:[{set:()=>{},shoes:true,text:'there is someone in it now, and they are breathing'}]}
  }
  function wardrobe(){
   const k=kit(.6),wood='#4a2f1d',W=1.06,H=1.86,D=.52
@@ -490,7 +581,7 @@ export function create(ctx){
    const o=d.mesh();o.position.set(s*(W/2-.004),0,D/2+.012);return o
   })
   const worn=solid(coat);worn.position.set(.02,1.66,0);worn.scale.set(.86,1,.82);worn.visible=false
-  return {parts:[k.mesh(),...doors,worn],doors,ajar:.12,alts:[{set:on=>{worn.visible=on},wide:true,text:'the sixth coat was in there'}]}
+  return {parts:[k.mesh(),...doors,worn],doors,ajar:.12,alts:[{set:on=>{worn.visible=on},wide:true,text:'there is a coat in there, and it is wet'}]}
  }
 
  // ---------- pixel art: rare, small, where you would not look ----------
@@ -515,13 +606,12 @@ export function create(ctx){
  // x,z are anchors; the search below nudges each to clear ground. rad is visual
  // half-width, pads are solid circles [offset along local x, radius], shade is the
  // contact shadow's half-size, set names the things that may all turn together.
- const common=['moved','turned','copied','missing']
  const plan=[
-  {id:'shoes',type:'ring',name:'the ring of shoes',x:-14,z:14,rad:1.8,make:()=>ring(11,false),kinds:['outward','extra','shift','middle']},
-  {id:'gap',type:'ring',name:'the ring with a gap',x:45,z:27,rad:1.8,make:()=>ring(8,true),kinds:['prints','prints','filled','outward','middle']},
-  {id:'chair',set:'seats',name:'the school chair',x:2,z:-58,ry:PI,rad:.4,sink:.03,shade:[.42,.42],pads:[[0,.26]],make:chair,kinds:[...common,'scaled','shadow']},
-  {id:'swing',set:'seats',name:'the swing',x:24,z:14,ry:.5,rad:1.5,pads:[[-1.28,.3],[1.28,.3]],shade:[1.6,1.1],make:swing,kinds:['moved','turned','missing']},
-  {id:'bicycle',set:'seats',name:'the bicycle',x:16,z:43,ry:.9,rad:.6,sink:.015,shade:[.62,.35],pads:[[0,.3]],make:bicycle,kinds:['swap','swap','moved','turned','shadow','copied']},
+  {id:'shoes',type:'ring',name:'the ring of shoes',x:-14,z:14,rad:1.8,make:()=>ring(styles.slice(0,8),16,false),kinds:['outward','shift','middle']},
+  {id:'gap',type:'ring',name:'the ring with a gap',x:45,z:27,rad:1.8,make:()=>ring([1,9,5,3,10,8].map(i=>styles[i]),6,true),kinds:['prints','prints','filled','outward','middle']},
+  {id:'chairs',type:'row',name:'the school chairs',x:3,z:-54,ry:PI,rad:2,steep:.75,make:chair,kinds:['about','gone']},
+  {id:'swing',name:'the swing',x:24,z:14,ry:.5,rad:1.5,pads:[[-1.28,.3],[1.28,.3]],shade:[1.6,1.1],make:swing,kinds:['moved','missing']},
+  {id:'bicycle',name:'the bicycle',x:16,z:43,ry:.9,rad:.6,sink:.015,shade:[.62,.35],pads:[[0,.3]],make:bicycle,kinds:['swap','swap','shadow','copied']},
   {id:'vending',set:'machines',name:'the machine',x:28,z:-34,ry:-.7,rad:.7,shade:[.85,.75],pads:[[-.22,.42],[.22,.42]],make:vending,kinds:['swap','swap','moved','turned','copied']},
   {id:'tv',set:'machines',name:'the television',x:-34,z:-30,ry:1.1,rad:.5,lay:true,shade:[.62,.5],pads:[[0,.36]],make:television,kinds:['screen','screen','moved','turned','copied']},
   {id:'telephone',set:'machines',name:'the telephone',x:-20,z:-54,ry:.3,rad:.3,sink:.02,shade:[.35,.35],pads:[[0,.14]],make:telephone,kinds:['swap','swap','moved','turned']},
@@ -529,6 +619,8 @@ export function create(ctx){
   {id:'wardrobe',set:'rooms',name:'the wardrobe',x:-47,z:-14,ry:-PI/2,rad:.75,sink:.09,shade:[.85,.6],pads:[[-.27,.32],[.27,.32]],make:wardrobe,kinds:['swap','swap','turned','scaled','moved']},
   {id:'table',set:'rooms',name:'the table laid for six',x:32,z:-10,ry:.4,rad:1.8,shade:[1.5,1.1],pads:[[-.68,.7],[0,.75],[.68,.7]],make:supper,kinds:['swap','swap','missing']},
   {id:'raincoats',set:'cloth',name:'the raincoats',x:-5,z:53,ry:2.9,rad:2.4,shade:[1.9,.35],pads:[[-2.05,.12],[2.05,.12]],make:washing,kinds:['swap','swap','turned']},
+  {id:'bed',set:'rooms',name:'the made bed',x:-24,z:26,ry:2.2,rad:1.1,sink:.06,shade:[.75,1.2],pads:[[0,.5]],long:.62,make:bed,kinds:['swap','swap','turned','moved']},
+  {id:'fridge',set:'machines',name:'the refrigerator',x:20,z:-47,ry:-.4,rad:.5,sink:.07,shade:[.55,.5],pads:[[0,.36]],make:refrigerator,kinds:['swap','turned','moved','scaled']},
   {id:'mirror',set:'rooms',name:'the mirror',x:-10,z:1,ry:2.4,rad:.45,sink:.1,shade:[.5,.28],pads:[[-.2,.14],[.2,.14]],make:mirror,kinds:['swap','swap','swap','missing']},
   {id:'face',type:'stuck',name:'the drawing on the rock',x:26,z:4,high:.82,make:()=>{
    const pic=flat(.36,.36,pixels(16,16,[...stare,...pupils(4,11),...grin]))
@@ -554,12 +646,21 @@ export function create(ctx){
   ...(sites.PLACES??[]).map(p=>[p.x,p.z,p.r])]
  // living.js digs holes and tells nobody; their mouths are an attribute (x,z,radius).
  scene.traverse(o=>{const p=o.geometry?.attributes?.aPit;if(p)for(let i=0;i<p.count;i++)reserved.push([p.getX(i),p.getY(i),p.getZ(i)+.8])})
+ // Pebbles, roots and low rocks: cells of half a metre that hold something.
+ const stony=new Set(),cell=(x,z)=>floor(x*2)*1024+floor(z*2)
+ for(const o of scene.children){
+  const p=o.isMesh&&!o.isInstancedMesh&&o.material?.isMeshPhongMaterial&&!o.geometry.index&&o.geometry.attributes.position
+  if(!p||p.count<20000||o.position.lengthSq())continue
+  for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),up=p.getY(i)-ground(x,z);if(up>.13&&up<1.5)stony.add(cell(x,z))}
+ }
  const own=new Set() // our own entries in ctx.blockers
  function clear(x,z,rad,self,gap=3,steep=self?.steep??.34){
   const d=max(.5,rad)
   if(max(abs(ground(x+d,z)-ground(x-d,z)),abs(ground(x,z+d)-ground(x,z-d)),abs(ground(x+d,z)+ground(x-d,z)-2*ground(x,z)))>2*d*steep)return false
   if(ground(x,z)<.42||nearPath(x,z)<4+rad||hypot(x,z-32)<5+rad)return false
   for(const r of ctx.relays)if(hypot(x-r.x,z-r.z)<4+rad)return false
+  const near=min(rad,1.9)+.1
+  for(let a=x-near;a<=x+near;a+=.4)for(let b=z-near;b<=z+near;b+=.4)if(stony.has(cell(a,b)))return false
   for(const r of reserved)if(hypot(x-r[0],z-r[1])<r[2]+rad)return false
   for(const h of ctx.shared?.hides??[])if(hypot(x-h.x,z-h.z)<h.r+rad+.6)return false
   for(const b of blockers)if(!own.has(b)&&hypot(x-b[0],z-b[1])<b[2]+rad+.15)return false
@@ -609,14 +710,16 @@ export function create(ctx){
  // Pairs stand on the ground round the ring's centre, toes to the middle.
  function stand(it,o,a,r,ry){
   const x=it.x+sin(a)*r,z=it.z+cos(a)*r
-  o.position.set(x-it.x,ground(x,z)+.018,z-it.z);tilt(o,x,z,ry);o.userData.a=a
+  o.position.set(x-it.x,ground(x,z)+.018,z-it.z);tilt(o,x,z,ry);o.userData.a=a;o.userData.ry=ry
  }
  function arrange(it,mode=''){
   it.mode=mode
-  const n=it.pairs.length,crowd=mode==='extra'?n+1:n+(it.gap?1:0),step=2*PI/crowd
-  it.spare.visible=mode==='extra'||mode==='filled'||mode==='middle'
+  const n=it.count,step=2*PI/(n+(it.gap?1:0))
+  it.spare.visible=mode==='filled'||mode==='middle'
+  for(let k=n;k<it.pairs.length;k++)it.pairs[k].visible=false
   for(let k=0;k<=n;k++){
    const spare=k===n,o=spare?it.spare:it.pairs[k]
+   if(!spare)o.visible=true
    if(spare&&mode==='middle'){stand(it,o,0,0,atan2(-it.x,32-it.z));continue}
    const slot=!spare&&mode==='shift'?(k+1)%n:k,j=it.jitter[slot],a=it.turned+slot*step+j[0]*.55
    stand(it,o,a,radius+j[1],a+PI+j[2])
@@ -633,15 +736,27 @@ export function create(ctx){
   const a=o.userData.a,want=atan2(player.x-x,player.z-z),d=atan2(sin(want-a),cos(want-a))
   tilt(o,x,z,a+max(-1.1,min(1.1,d)))
  }
+ const prop=new T.Object3D()
+ function line_up(it,mode=''){ // shoulder to shoulder along the ridge, looking out
+  const n=it.count,row=it.row
+  it.group.position.set(it.x,0,it.z);it.odd=mode?floor(Math.random()*n):-1
+  for(let i=0;i<14;i++){
+   const u=(i%2?1:-1)*ceil(i/2)*.64,x=it.x+cos(it.ry)*u,z=it.z-sin(it.ry)*u+.05*sin(i*7),b=it.solids[i],off=i>=n||mode==='gone'&&i===it.odd
+   prop.position.set(x-it.x,ground(x,z)-.02,z-it.z);tilt(prop,x,z,it.ry+.06*sin(i*5)+(mode==='about'&&i===it.odd?PI:0));prop.scale.setScalar(off?0:1);prop.updateMatrix();row.setMatrixAt(i,prop.matrix)
+   b[0]=x;b[1]=z;b[2]=off?-1:.23
+  }
+  row.count=n;row.instanceMatrix.needsUpdate=true;row.computeBoundingSphere()
+ }
  function pose(it,x=it.home.x,z=it.home.z,ry=it.home.ry,k=1,firm=true){
   it.x=x;it.z=z;it.ry=ry;it.k=k
   if(it.type==='stuck')return
   if(it.type==='ring'){it.group.position.set(x,0,z);arrange(it);return}
+  if(it.type==='row'){line_up(it);return}
   settle(it.group,it,x,z,ry,k)
   if(it.shade)contact(it.slot,x,z,ry,it.shade[0]*k,it.shade[1]*k)
-  it.pads.forEach(([o,r],i)=>{
+  it.pads.forEach(([o,r,v=0],i)=>{
    const b=it.solids[i]
-   b[0]=x+cos(ry)*o*k;b[1]=z-sin(ry)*o*k;b[2]=firm?r*k:-1 // -1 never blocks
+   b[0]=x+(cos(ry)*o+sin(ry)*v)*k;b[1]=z+(cos(ry)*v-sin(ry)*o)*k;b[2]=firm?r*k:-1 // -1 never blocks
   })
  }
  // Find a face of a real boulder, on its lighthouse side, to put a drawing on.
@@ -690,7 +805,9 @@ export function create(ctx){
    it.shore=a;it.reach=far;it.turned=it.gap?a+2*PI/(it.pairs.length+1):0
   }
   it.group.add(...it.parts);scene.add(it.group)
-  it.solids=it.pads.map(()=>[0,0,-1])
+  if(p.long)it.pads=[[0,p.pads[0][1]],[0,p.pads[0][1],p.long],[0,p.pads[0][1],-p.long]]
+  it.solids=(it.type==='row'?Array(14).fill(0):it.pads).map(()=>[0,0,-1])
+  if(it.type==='row')it.count=4
   for(const b of it.solids){blockers.push(b);own.add(b)}
   if(it.pic)it.normal=it.pic.material.map
   it.slot=items.length;pose(it);items.push(it)
@@ -698,10 +815,15 @@ export function create(ctx){
  }
  const byId=id=>items.find(i=>i.id===id)
  const tv=byId('tv'),machine=byId('vending'),swinging=byId('swing'),line=byId('raincoats'),phone=byId('telephone'),bike=byId('bicycle'),pane=byId('mirror'),robe=byId('wardrobe'),sunk=byId('sunk')
- const rings=items.filter(i=>i.type==='ring')
- // Nothing grows where these stand.
- scene.traverse(o=>{
-  if(!o.isInstancedMesh)return
+ const rings=items.filter(i=>i.type==='ring'),shoes=byId('shoes'),chairs=byId('chairs'),fridge=byId('fridge'),cot=byId('bed'),table=byId('table'),doorway=byId('frame')
+ if(bike){bike.start={...bike.home};bike.home.ry=bearing(bike.home);bike.goal=goal();pose(bike)}
+ // Wide open, the wardrobe hides whoever stands before it.
+ const nookOf=robe&&ctx.shared?.hides?{x:robe.x,z:robe.z,r:0}:null
+ if(nookOf)ctx.shared.hides.push(nookOf)
+ // Nothing grows where these stand. (The island plants after this module starts, so: first frame.)
+ let mown=false
+ const mow=()=>scene.traverse(o=>{
+  if(!o.isInstancedMesh||!(o.material.alphaTest>0))return
   const m=o.instanceMatrix.array;let cut=false
   for(let i=0;i<m.length;i+=16){
    if(m[i+13]>ground(m[i+12],m[i+14])+.25)continue
@@ -744,10 +866,11 @@ export function create(ctx){
  const visible=(x,z,rad)=>angle(x,z)<half+.12+atan(rad/max(.5,reach(x,z)))
 
  // ---------- anomalies ----------
- let active=[],last=[],take=1,tvReads=false,spinning=false,offHook=false,wide=false,chorus=null
+ let active=[],counted=[],last=[],take=1,begun=0,tvReads=false,spinning=false,offHook=false,wide=false,gape=false,chorus=null
  const words={moved:'not where it was',turned:'facing the landing now',copied:'there are two',scaled:'the wrong size',missing:'gone',screen:'it knows which way you are looking',
-  shadow:'gone, but not its shadow',outward:'one pair has turned to face you',extra:'one more pair than before',shift:'everyone has moved one place round',
-  middle:'somebody is standing in the middle',filled:'nobody is missing now',prints:'someone has come out of the sea to join it'}
+  shadow:'gone, but not its shadow',outward:'one pair has turned to face you',shift:'everyone has moved one place round',
+  middle:'somebody is standing in the middle',filled:'nobody is missing now',prints:'someone has come out of the sea to join it',
+  about:'one of them has turned round',gone:'somebody has taken a place away'}
  function nook(it,a,b,hidden){ // a nearby clear spot, or null
   for(let i=0;i<24;i++){
    const t=between(0,2*PI),r=between(a,b)+it.rad*.5,x=it.home.x+sin(t)*r,z=it.home.z+cos(t)*r
@@ -772,6 +895,7 @@ export function create(ctx){
   else if(kind==='screen')tvReads=true
   else if(kind==='prints'){arrange(it,'filled');walkIn(it)}
   else if(it.type==='ring')arrange(it,kind)
+  else if(it.type==='row')line_up(it,kind)
   else{
    const o=a.alt
    if(o.make){const m=it.pic.material;m.map=o.map??=o.make();if(m.emissiveMap)m.emissiveMap=o.map}
@@ -779,6 +903,7 @@ export function create(ctx){
    if(o.spin)spinning=true
    if(o.hook)offHook=true
    if(o.wide)wide=true
+   if(o.gape)gape=true
    if(o.wall){const b=it.solids[0];b[0]=h.x;b[1]=h.z;b[2]=.5}
   }
   a.on=true;reshade()
@@ -790,12 +915,28 @@ export function create(ctx){
   if(it.kinds.includes('shadow'))it.group.traverse(o=>{if(o.isMesh)o.material=paint})
   pose(it)
  }
+ // What a death adds: a pair of shoes, a chair, and the bicycle comes on.
+ function grow(){
+  counted=[]
+  if(shoes){const n=shoes.count;shoes.count=min(shoes.pairs.length,shoes.own+take-1);if(shoes.count>n)counted.push({it:shoes,text:'Anomaly / the ring of shoes, one more pair than before. They are mine',dwell:0,found:false})}
+  if(chairs){const n=chairs.count;chairs.count=min(14,3+take);if(chairs.count>n)counted.push({it:chairs,text:'Anomaly / the school chairs, one more than before',dwell:0,found:false})}
+  if(bike){
+   const a=bike.start,k=min(.74,.13*(take-1)),x=a.x+(ctx.tower.x-a.x)*k,z=a.z+(ctx.tower.z-a.z)*k
+   for(let i=0;i<120;i++){const t=i*2.4,r=i*.055,u=x+cos(t)*r,v=z+sin(t)*r;if(clear(u,v,bike.rad,bike,.6)){bike.home.x=u;bike.home.z=v;break}}
+   bike.home.ry=bearing(bike.home);bike.goal=goal()
+  }
+ }
+ // The front wheel points at whatever still has to be done.
+ function goal(){let best=ctx.door,far=1e9;for(const r of ctx.relays)if(!r.on){const d=hypot(r.x-bike.home.x,r.z-bike.home.z);if(d<far){far=d;best=r}}return best}
+ const bearing=p=>{const g=goal();return atan2(-(g.z-p.z),g.x-p.x)}
  function newTake(){
   endEvent()
   for(const a of active)if(a.copy)scene.remove(a.copy)
   for(let i=items.length;i<slots;i++)contact(i,0,0,0,0,0)
+  begun=-1
+  grow()
   for(const it of items)restore(it)
-  prints.visible=false;tvReads=spinning=offHook=wide=false;chorus=null;active=[];wait=between(35,70)
+  prints.visible=false;tvReads=spinning=offHook=wide=gape=false;chorus=null;active=[];wait=between(35,70)
   if(robe)robe.ajar=.12
   hangUp()
   // Every take it has climbed a little further out.
@@ -819,11 +960,11 @@ export function create(ctx){
  }
  // Some takes begin with every thing of one kind already facing the same way.
  function assemble(){
-  const kind=pick(['seats','machines','rooms']),set=items.filter(i=>i.set===kind&&!i.busy&&i.id!=='mirror')
+  const kind=pick(['machines','rooms']),set=items.filter(i=>i.set===kind&&!i.busy&&i.id!=='mirror')
   if(set.length<2)return
   const hut=ctx.shared?.hides?.[0],toSea=!hut||Math.random()<.5
   for(const i of set){pose(i,i.home.x,i.home.z,toSea?atan2(i.home.x,i.home.z):atan2(hut.x-i.home.x,hut.z-i.home.z));i.busy=true}
-  chorus={set,dwell:0,found:false,text:'Anomaly / '+{seats:'every empty seat',machines:'every machine',rooms:'all the furniture'}[kind]+' has turned to face '+(toSea?'the sea':'the shelter')}
+  chorus={set,dwell:0,found:false,text:'Anomaly / '+{machines:'every machine',rooms:'all the furniture'}[kind]+' has turned to face '+(toSea?'the sea':'the shelter')}
  }
  const gazing=it=>it.far<3.4+it.rad*.5&&angle(it.x,it.z)<.55
  function noticed(text,s){ctx.record(text);chime(s.muted)}
@@ -841,6 +982,7 @@ export function create(ctx){
    a.dwell=here?a.dwell+s.dt:0
    if(a.dwell>.4){a.found=true;noticed(a.text,s)}
   }
+  for(const c of counted)if(!c.found&&!s.top){c.dwell=gazing(c.it)?c.dwell+s.dt:0;if(c.dwell>.8){c.found=true;noticed(c.text,s)}}
   if(chorus&&!chorus.found&&!s.top){
    let here=false
    for(const i of chorus.set)if(gazing(i))here=true
@@ -865,7 +1007,7 @@ export function create(ctx){
  const starts={
   // Everything of one kind has turned towards you.
   turn(){
-   const kind=pick(['seats','machines','rooms']),set=items.filter(i=>i.set===kind&&!i.busy&&i.id!=='mirror')
+   const kind=pick(['machines','rooms']),set=items.filter(i=>i.set===kind&&!i.busy&&i.id!=='mirror')
    return set.length>1&&{set,done:new Set(),age:0,until:between(30,50)}
   },
   // One raincoat has left the line and is standing at the edge of the fog.

@@ -1,7 +1,19 @@
 // The thing in the sea, and the birds that know where it is.
-// It wants the player's torch. It is seen only as a wake, a wet edge that comes
-// too far up the sand, and once, for three seconds, an arm.
-// Looks live in buildArm / buildWake / buildTide / buildBird. Rules live in create().
+// It wants the player's torch. It is seen as a wake, a wet edge that comes too
+// far up the sand, a pale shape under the surface, and then the tentacle.
+//
+// The tentacle is a simulated chain (makeChain) with skin on it (buildTentacle).
+// Nothing in it is keyframed: hunt() only decides where the tip wants to be and
+// how hard the muscle pulls; the body follows late, overshoots and sags.
+// Looks live in the build* functions, sound in sounds(), rules in create().
+//
+// Phases: idle > nose > probe > draw            the harmless warning
+//         idle > come > stalk > (feint > rest) > rear > sweep | lash > hold
+//                                                     > reach > grab
+//         and then stalk again, or sink.
+//
+// HOW TO GET OUT OF A GRAB: sprint inland (hold Shift, run away from the sea)
+// for TUNE.grab.escape seconds in total. The coils slacken as you do it.
 const TUNE={
  shore:{level:.04,open:-.3,rays:24,step:1.5,reach:42,every:.2,ease:4},
  attention:{
@@ -16,23 +28,44 @@ const TUNE={
  wake:{from:.2,far:25,near:15,speed:9,turn:2.4,ease:1.6,fade:.8,maxShore:34,
   width:13,length:26,lift:.07},
  tide:{from:.5,full:.95,reach:6,speed:1.1,lap:.35,hz:12,half:9,cols:17,rows:9,under:1.8,lift:.055},
- arm:{at:1,band:6,kill:7,grace:45,after:.3,
-  warn:4,rise:1.2,fall:.38,hold:.7,back:2.8,
-  offshore:7,follow:8,length:17,base:1.2,tip:.1,depth:2,hz:240,
-  rings:44,sides:14,suckers:19,
-  // Angle of each stretch of the arm from vertical, root to tip; positive leans inland.
-  rear:[-.1,-.2,-.25,-.15,0,.15,.3,.5,.8,1.2,1.7,2.2],
-  slam:[.2,.5,.9,1.3,1.6,1.9,2,1.9,1.7,1.6,1.55,1.5]},
+ // The body. Two of them: the one that hunts, and one that only shows itself.
+ body:{main:{length:21,count:28,base:1.12,tip:.045,taper:1.5,rings:84,sides:16,suckers:44},
+  second:{length:14,count:24,base:.62,tip:.03,taper:1.5,rings:48,sides:10,suckers:26}},
+ chain:{hz:120,most:4,iterations:7,
+  root:10,tip:3.4,        // muscle, rad/s, at each end (x the drive's power)
+  damping:.33,            // below 1 it overshoots
+  bend:.42,bendTip:.004,  // stiffness at the root and at the tip
+  gravity:9.8,tone:.7,    // tone: how much of its own weight the muscle carries
+  air:.25,water:2.6,grip:.35,fastest:46},
+ probe:{at:.6,band:8,nose:2.6,feel:[4,6.5],draw:2.4,again:[7,14],reach:5.5,memory:1.5,keep:1.5,flinch:1.1},
+ hunt:{at:1,band:6,limit:9,grace:45,after:.3,
+  come:[1.7,2.5],stalk:[2.7,4.8],again:[1.7,2.8],   // seconds; 'stalk' starts as it breaks the surface
+  lead:[.6,1],follow:8,offshore:8,depth:3,side:4.5,
+  feint:.35,feintBeside:[2.6,3.6],rest:[.8,1.6],    // rest: from the false slap to the true strike's release
+  rear:.55,patience:2.6,persist:.4,strikes:3,hold:.95,sink:3.2,
+  weights:{sweep:.35,lash:.35,grab:.3}},
+ sweep:{time:1.25,arc:1.2,inland:8},
+ lash:{fall:[.26,.5],width:1.25,past:1.3},
+ grab:{reach:2.3,speed:6.4,catch:1.15,settle:.45,time:3,slowest:1.1,fastest:4.5,
+  escape:1.2,             // seconds of sprinting inland, in total, that frees the player
+  walk:.15,run:.42,       // how much of the player's own step still counts while held
+  tight:.6,loose:1.25,longest:7},
+ second:{from:3,beside:[9,13],offshore:6},
+ surface:{size:34,cells:54,points:15,lift:.075,hump:.5},
+ drops:140,
  birds:{count:8,height:27,drift:2.6,rMin:5,rMax:15,speed:7,max:13,climb:6,
   landAt:.5,leaveAt:.4,landShore:14,leaveDist:20,spacing:.95,again:8,
   mirrorEvery:[24,46],mirrorFor:[8,14],mirrorAhead:14,mirrorUp:8.5},
- sound:{master:.75,surf:.055,tide:.13,moan:.12,rise:.17,wings:.09,thump:.5}
+ sound:{master:.62,surf:.055,tide:.13,moan:.1,wings:.09,
+  groan:.34,creak:.2,slither:.17,grip:.24,heart:.55,exhale:.26,hiss:.09,crack:.5,slap:.6,thump:.75,fade:.1}
 }
-const {sin,cos,min,max,hypot,exp,abs,atan2,PI,sqrt}=Math,TAU=2*PI
+const {sin,cos,min,max,hypot,exp,abs,atan2,PI,sqrt,floor,sign}=Math,TAU=2*PI
 const clamp=(v,a=0,b=1)=>max(a,min(b,v))
 const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a));return t*t*(3-2*t)}
 const turn=(a,b)=>{const d=(b-a)%TAU;return d>PI?d-TAU:d<-PI?d+TAU:d}
 const pick=([a,b])=>a+Math.random()*(b-a)
+// Slow wandering in -1..1 that does not visibly repeat.
+const wander=(t,k)=>(sin(t*.73+k)+.6*sin(t*1.31+k*1.7)+.35*sin(t*2.17+k*2.3))/1.95
 
 // ---------------------------------------------------------------- looks
 
@@ -108,110 +141,390 @@ function buildTide(T){
  return m
 }
 
-// Local +y is up, local +z is inland, origin at the root.
-// userData.bend(angles,sway,floor): lay the arm along a list of angles from
-// vertical. floor(x,z) gives the lowest local y allowed there.
-// userData.foam: the disturbed water around the root (positioned by the rules).
-function buildArm(T){
- const A=TUNE.arm,{rings:R,sides:K}=A,arm=new T.Group()
- const radius=s=>A.tip+(A.base-A.tip)*(1-s)**1.15
- // Mottled skin, shared by colour and bump.
- const size=64,skin=new Uint8Array(size*size*4)
+// ---------------------------------------------------------------- the tentacle
+
+// A chain of points with inertia. `drive` is all the control there is.
+function makeChain(ground,{length,count:n,base,tip,taper}){
+ const C=TUNE.chain,h=1/C.hz,N=n+1,L=length/n,HIST=80
+ const f=()=>new Float64Array(N)
+ const x=f(),y=f(),z=f(),ox=f(),oy=f(),oz=f(),gx=f(),gy=f(),gz=f(),along=f(),low=f(),rad=f(),inv=f()
+ const X=f(),Y=f(),Z=f() // what is drawn: between the last two steps
+ const hist=new Float64Array(HIST*3),table=new Float64Array(25)
+ let head=0,spare=0,clock=0,m=0,ticks=0,qx=0,qy=0,qz=0
+ const drive={rx:0,ry:0,rz:0,   // root
+  tx:0,ty:0,tz:0,ease:9,        // where the tip wants to be, and how fast that wish moves
+  nx:0,nz:1,                    // inland
+  power:1,lag:.3,               // muscle strength; seconds before the tip hears what the root heard
+  lay:0,bx:1,bz:0,              // 0 slack arches up, 1 slack bows sideways along (bx,bz)
+  wave:.5,rate:2,               // travelling curl along the body
+  curl:0,limp:0,slick:0,
+  coil:0,cx:0,cy:0,cz:0,cr:.6,turn:1,
+  rocks:[]}
+ const D=drive
+ for(let i=0;i<N;i++){const s=i/n;rad[i]=tip+(base-tip)*(1-s)**taper;inv[i]=i?.25+.75*s:0}
+ const o=[0,0,0]
+ // The shape the muscle asks for: up out of the root, over, and down to (a,b,c).
+ function curve(t,a,b,c){
+  const u=1-t,k0=u*u*u,k1=3*u*u*t,k2=3*u*t*t,k3=t*t*t,up=1-D.lay
+  const hx=a-D.rx,hz=c-D.rz,l=hypot(hx,hz)||1,m1=m*.85,m2=m*.6,back=m*.3*up
+  o[0]=k0*D.rx+k1*(D.rx+D.bx*D.lay*m1)+k2*(a+D.bx*D.lay*m2-hx/l*back)+k3*a
+  o[1]=k0*D.ry+k1*(D.ry+up*(m1+1.5))+k2*(b+up*m2)+k3*b
+  o[2]=k0*D.rz+k1*(D.rz+D.bz*D.lay*m1)+k2*(c+D.bz*D.lay*m2-hz/l*back)+k3*c
+ }
+ function measure(){
+  let sum=0,a=D.rx,b=D.ry,c=D.rz;table[0]=0
+  for(let i=1;i<25;i++){curve(i/24,qx,qy,qz);sum+=hypot(o[0]-a,o[1]-b,o[2]-c);table[i]=sum;a=o[0];b=o[1];c=o[2]}
+  return sum
+ }
+ const COIL=10
+ // Choose the slack that makes the curve exactly as long as the body is.
+ function fit(){
+  const want=L*(n-COIL*D.coil)*.98
+  let lo=0,hi=length*1.5
+  for(let i=0;i<10;i++){m=(lo+hi)/2;if(measure()<want)lo=m;else hi=m}
+  const total=measure()
+  for(let i=0,j=1;i<N;i++){
+   const d=min(total,i*L*.985);while(j<24&&table[j]<d)j++
+   along[i]=(j-1+(d-table[j-1])/max(1e-6,table[j]-table[j-1]))/24
+  }
+ }
+ function floors(){
+  for(let i=0;i<N;i++){
+   let g=ground(x[i],z[i])
+   for(const r of D.rocks){const k=1-((x[i]-r[0])**2+(z[i]-r[1])**2)/(r[2]*r[2]*1.5);if(k>0)g+=r[2]*.95*sqrt(k)}
+   low[i]=g
+  }
+ }
+ function step(touch){
+  clock+=h
+  const e=1-exp(-D.ease*h)
+  qx+=(D.tx-qx)*e;qy+=(D.ty-qy)*e;qz+=(D.tz-qz)*e
+  head=(head+1)%HIST;hist[head*3]=qx;hist[head*3+1]=qy;hist[head*3+2]=qz
+  if(ticks++%2===0)floors()
+  const sx=-D.nz,sz=D.nx,first=n-COIL,most=C.fastest*h
+  for(let i=1;i<N;i++){
+   const s=i/n,back=(head-min(HIST-1,floor(D.lag*s*C.hz))+HIST)%HIST*3
+   curve(along[i],hist[back],hist[back+1],hist[back+2])
+   const env=D.wave*s*(1.3-.5*s),a=env*sin(s*9-clock*D.rate),b=.75*env*cos(s*7.3-clock*D.rate*.83+1)
+   let gx=o[0]+sx*a+D.nx*b*.5,gy=o[1]+b*(1-.7*D.lay),gz=o[2]+sz*a+D.nz*b*.5
+   let w=(C.root+(C.tip-C.root)*s**.8)*D.power,zeta=C.damping
+   if(D.coil>0&&i>=first){
+    const j=i-first,k=D.coil,end=j===COIL?1:j===COIL-1?.5:0
+    const an=atan2(-D.nz,-D.nx)+D.turn*(j*L/D.cr+.12*sin(clock*1.6+j)),r=D.cr+rad[i]+.22*end
+    const px=D.cx+cos(an)*r,pz=D.cz+sin(an)*r,py=D.cy+.42+j*.085+end*(.28+.1*sin(clock*2.3))
+    gx+=(px-gx)*k;gy+=(py-gy)*k;gz+=(pz-gz)*k;w+=(17-w)*k;zeta+=(.6-zeta)*k
+   }
+   const wet=y[i]<0,drag=1-min(.6,(2*zeta*w+(wet?C.water:C.air))*h),k=w*w*h*h*(1-.92*D.limp)
+   const g=wet?.04:1-C.tone*(1-D.limp)
+   let vx=(x[i]-ox[i])*drag,vy=(y[i]-oy[i])*drag,vz=(z[i]-oz[i])*drag
+   const v=hypot(vx,vy,vz);if(v>most){const c=most/v;vx*=c;vy*=c;vz*=c}
+   ox[i]=x[i];oy[i]=y[i];oz[i]=z[i]
+   x[i]+=vx+(gx-x[i])*k;y[i]+=vy+(gy-y[i])*k-C.gravity*g*h*h;z[i]+=vz+(gz-z[i])*k
+  }
+  ox[0]=x[0];oy[0]=y[0];oz[0]=z[0];x[0]=D.rx;y[0]=D.ry;z[0]=D.rz
+  // The tip's own muscle: each joint turned a little further than the last.
+  if(D.curl&&D.coil<.5)for(let i=n-9;i<n;i++){
+   const th=D.curl*(.12+.055*(i-n+9)),c=cos(th),q=sin(th)
+   let dx=x[i]-x[i-1],dy=y[i]-y[i-1],dz=z[i]-z[i-1];const l=hypot(dx,dy,dz)||1;dx/=l;dy/=l;dz/=l
+   const d=dx*sx+dz*sz // turn (dx,dy,dz) about the sideways axis
+   const ax=dx*c-sz*dy*q+sx*d*(1-c),ay=dy*c+(sz*dx-sx*dz)*q,az=dz*c+sx*dy*q+sz*d*(1-c),k=.05*(1-D.limp)
+   x[i+1]+=(x[i]+ax*L-x[i+1])*k;y[i+1]+=(y[i]+ay*L-y[i+1])*k;z[i+1]+=(z[i]+az*L-z[i+1])*k
+  }
+  for(let r=0;r<C.iterations;r++){
+   const back=r&1
+   for(let q=0;q<n;q++){
+    const i=back?n-1-q:q,j=i+1,dx=x[j]-x[i],dy=y[j]-y[i],dz=z[j]-z[i],d=hypot(dx,dy,dz)||1e-6
+    const c=(d-L)/d/(inv[i]+inv[j]),a=c*inv[i],b=c*inv[j]
+    x[i]+=dx*a;y[i]+=dy*a;z[i]+=dz*a;x[j]-=dx*b;y[j]-=dy*b;z[j]-=dz*b
+   }
+   if(r<3)for(let i=1;i<n;i++){
+    const s=i/n,k=(C.bendTip+(C.bend-C.bendTip)*(1-s)**2)*(1-.6*D.limp)
+    x[i]+=((x[i-1]+x[i+1])/2-x[i])*k;y[i]+=((y[i-1]+y[i+1])/2-y[i])*k;z[i]+=((z[i-1]+z[i+1])/2-z[i])*k
+   }
+  }
+  // The first stretch is under the sea bed and nobody's business.
+  const hold=C.grip*(1-D.slick)
+  for(let i=5;i<N;i++){
+   const g=low[i]+rad[i]*.8
+   if(y[i]<g){y[i]=g;if(oy[i]<g)oy[i]=g;ox[i]+=(x[i]-ox[i])*hold;oz[i]+=(z[i]-oz[i])*hold}
+  }
+  touch?.()
+ }
+ const chain={drive,x,y,z,X,Y,Z,rad,n,L,length,low,
+  time:()=>clock,
+  // Lay it out in the water, straight, from the root towards (tx,ty,tz).
+  reset(){
+   const dx=D.tx-D.rx,dz=D.tz-D.rz,l=hypot(dx,dz)||1
+   qx=D.tx;qy=D.ty;qz=D.tz;spare=0
+   for(let i=0;i<HIST;i++){hist[i*3]=qx;hist[i*3+1]=qy;hist[i*3+2]=qz}
+   for(let i=0;i<N;i++){
+    X[i]=ox[i]=x[i]=D.rx+dx/l*i*L+.3*sin(i)*dz/l;Y[i]=oy[i]=y[i]=D.ry;Z[i]=oz[i]=z[i]=D.rz+dz/l*i*L-.3*sin(i)*dx/l
+   }
+  },
+  // Returns the simulated time, which falls behind the clock below 30 fps.
+  advance(dt,touch){
+   const t=min(dt,C.most*h);spare+=t
+   fit()
+   let k=0
+   while(spare>=h&&k<C.most+1){step(touch);spare-=h;k++}
+   if(!(abs(x[n])+abs(y[n])+abs(z[n])<1e5))chain.reset()
+   const a=spare/h
+   for(let i=0;i<N;i++){X[i]=ox[i]+(x[i]-ox[i])*a;Y[i]=oy[i]+(y[i]-oy[i])*a;Z[i]=oz[i]+(z[i]-oz[i])*a}
+   return t
+  }}
+ return chain
+}
+
+// Tileable mottling, shared by colour and bump.
+let skinMap
+function skin(T){
+ if(skinMap)return skinMap
+ const n=128,d=new Uint8Array(n*n*4)
  let seed=9176
  const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
- for(let i=0;i<size*size;i++){
-  const u=i%size/size*TAU,v=Math.floor(i/size)/size*TAU
-  const g=175+34*sin(3*u+2*sin(2*v))*cos(4*v+sin(3*u))+46*(rnd()-.5)
-  skin[i*4]=skin[i*4+1]=skin[i*4+2]=g;skin[i*4+3]=255
+ const grid=k=>{const g=Float32Array.from({length:k*k},rnd);return(u,v)=>{
+  const a=u*k,b=v*k,i=floor(a),j=floor(b),p=smooth(0,1,a-i),q=smooth(0,1,b-j),at=(x,y)=>g[(y%k)*k+x%k]
+  return (at(i,j)*(1-p)+at(i+1,j)*p)*(1-q)+(at(i,j+1)*(1-p)+at(i+1,j+1)*p)*q}}
+ const a=grid(5),b=grid(11),c=grid(27),e=grid(64)
+ for(let i=0;i<n*n;i++){
+  const u=i%n/n,v=floor(i/n)/n,vein=1-abs(2*b(u,v)-1)
+  const blot=smooth(.42,.6,a(u,v)*.6+c(u,v)*.4)
+  const g=120+70*blot+34*c(u,v)+26*e(u,v)-46*vein**6
+  d[i*4]=min(255,g+8);d[i*4+1]=min(255,g-5*blot);d[i*4+2]=min(255,g);d[i*4+3]=255
  }
- const map=new T.DataTexture(skin,size,size)
- map.wrapS=map.wrapT=T.RepeatWrapping;map.magFilter=T.LinearFilter
- map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.repeat.set(2,9);map.needsUpdate=true
+ const m=skinMap=new T.DataTexture(d,n,n)
+ m.wrapS=m.wrapT=T.RepeatWrapping;m.magFilter=T.LinearFilter;m.minFilter=T.LinearMipmapLinearFilter
+ m.generateMipmaps=true;m.anisotropy=4;m.needsUpdate=true
+ return m
+}
+// Wet flesh: a film of water that slides toward the root, and an edge that takes the sky.
+function flesh(T,opts,uniforms,film){
+ const mat=new T.MeshPhongMaterial({vertexColors:true,...opts})
+ mat.onBeforeCompile=s=>{
+  Object.assign(s.uniforms,uniforms)
+  s.fragmentShader=`uniform float slide,wet;
+   float h2(vec2 s){vec3 a=fract(s.xyx*vec3(.1031,.1030,.0973));a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+   float n2(vec2 s){vec2 f=fract(s),i=floor(s);f=f*f*(3.-2.*f);
+    return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+1.),f.x),f.y);}
+  `+s.fragmentShader.replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+   ${film?`vec2 run=vec2(vMapUv.x*9.,vMapUv.y*2.2+slide);
+   float f0=n2(run),f1=n2(run+vec2(.35,0.)),f2=n2(run+vec2(0.,.3));
+   normal=normalize(normal+wet*vec3((f0-f1)*.95,(f0-f2)*.6,0.));`:''}`)
+   .replace('#include <opaque_fragment>',`
+   float rim=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),2.8);
+   outgoingLight+=rim*vec3(.13,.19,.2)*(.45+.55*wet)+diffuseColor.rgb*vec3(.055,.034,.03);
+   #include <opaque_fragment>`)
+ }
+ mat.customProgramCacheKey=()=>'sea-flesh'+film
+ return mat
+}
 
+function buildTentacle(T,chain,{rings:R,sides:K,suckers:M}){
+ const group=new T.Group(),{n,rad,X,Y,Z}=chain,uniforms={slide:{value:0},wet:{value:1}}
+ const map=skin(T).clone();map.repeat.set(2,9);map.needsUpdate=true
  const count=(R+1)*(K+1),geo=new T.BufferGeometry()
  const pos=new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
  const nor=new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
  const uv=new Float32Array(count*2),col=new Float32Array(count*3),index=[]
- const top=new T.Color(0x38262a),mid=new T.Color(0x6d4d4b),under=new T.Color(0xc9b5a0),c=new T.Color()
+ const top=new T.Color(0x3a2329),mid=new T.Color(0x8a5a58),under=new T.Color(0xe6d2bf),c=new T.Color()
  for(let j=0;j<=R;j++)for(let k=0;k<=K;k++){
-  const i=j*(K+1)+k,a=k/K*TAU,face=cos(a)+.12*sin(j*1.3+k)
+  const i=j*(K+1)+k,a=k/K*TAU,face=cos(a)+.14*sin(j*1.3+k*TAU/K)
   uv[i*2]=k/K;uv[i*2+1]=j/R
-  c.copy(top).lerp(mid,smooth(-.5,.25,face)).lerp(under,smooth(.3,.75,face))
+  c.copy(top).lerp(mid,smooth(-.6,.2,face)).lerp(under,smooth(.18,.62,face))
   col[i*3]=c.r;col[i*3+1]=c.g;col[i*3+2]=c.b
-  if(j<R&&k<K){const n=i+K+1;index.push(i,i+1,n,i+1,n+1,n)}
+  if(j<R&&k<K){const q=i+K+1;index.push(i,i+1,q,i+1,q+1,q)}
  }
  geo.setAttribute('position',pos);geo.setAttribute('normal',nor)
  geo.setAttribute('uv',new T.BufferAttribute(uv,2));geo.setAttribute('color',new T.BufferAttribute(col,3));geo.setIndex(index)
- const flesh=new T.Mesh(geo,new T.MeshPhongMaterial({vertexColors:true,map,bumpMap:map,bumpScale:.6,specular:0xa9b4b2,shininess:70}))
- flesh.frustumCulled=false;arm.add(flesh)
+ const tube=new T.Mesh(geo,flesh(T,{map,bumpMap:map,bumpScale:1.1,specular:0xc3cfcd,shininess:88},uniforms,true))
+ tube.frustumCulled=false;group.add(tube)
 
  // One sucker: a raised pale rim round a dark cup, opening along +y.
- const cup=new T.LatheGeometry([[.92,-.55],[1.04,.08],[.9,.3],[.7,.24],[.5,.12],[.36,.08],[.22,.06],[0,.04]].map(p=>new T.Vector2(...p)),16)
- const cp=cup.attributes.position,cc=new Float32Array(cp.count*3)
- const rim=new T.Color(0xe2d3bd),hole=new T.Color(0x2a1715)
+ const cup=new T.LatheGeometry([[.8,-.5],[1.04,.1],[.86,.32],[.58,.16],[.3,.04],[0,-.04]].map(p=>new T.Vector2(...p)),11)
+ const cp=cup.attributes.position,cc=new Float32Array(cp.count*3),rim=new T.Color(0xf2dfcc),hole=new T.Color(0x3a1518)
  for(let i=0;i<cp.count;i++){
-  c.copy(hole).lerp(rim,smooth(.3,.62,hypot(cp.getX(i),cp.getZ(i))))
+  c.copy(hole).lerp(rim,smooth(.35,.8,hypot(cp.getX(i),cp.getZ(i))))
   cc[i*3]=c.r;cc[i*3+1]=c.g;cc[i*3+2]=c.b
  }
  cup.setAttribute('color',new T.BufferAttribute(cc,3))
- const N=A.suckers*2,suckers=new T.InstancedMesh(cup,new T.MeshPhongMaterial({vertexColors:true,specular:0xc4cac6,shininess:95}),N)
- suckers.instanceMatrix.setUsage(T.DynamicDrawUsage);suckers.frustumCulled=false;arm.add(suckers)
+ const suckers=new T.InstancedMesh(cup,flesh(T,{specular:0xd4dad6,shininess:110},uniforms,false),M)
+ suckers.instanceMatrix.setUsage(T.DynamicDrawUsage);suckers.frustumCulled=false;group.add(suckers)
 
- // Broken water where it comes through the surface.
- const foam=new T.Mesh(new T.PlaneGeometry(9,9,9,9).rotateX(-PI/2),waterMaterial(T,`
- void main(){
-  vec2 p=(q-.5)*9.;float r=length(p),n=noise(p*2.2+vec2(0.,time*.9)),f=noise(p*7.-time);
-  float ring=(1.-smoothstep(.0,.9,abs(r-1.5-.35*sin(time*2.1)+(n-.5))))+.5*(1.-smoothstep(0.,.45,abs(r-3.1+.7*(n-.5))));
-  finish(vec3(.4,.46,.45),ring*(.3+.7*f)*strength*(1.-smoothstep(3.6,4.4,r)));
- }`))
- foam.frustumCulled=false;foam.renderOrder=2;arm.userData.foam=foam
-
- const centre=new Float32Array((R+1)*3),P=pos.array,Q=nor.array,m=new T.Matrix4(),e=m.elements
- // Orthonormal frame at ring j: t along, u toward the suckers, s sideways.
- let tx,ty,tz,ux,uy,uz,sx,sy,sz
- function frameAt(j){
-  const a=max(0,j-1)*3,b=min(R,j+1)*3
-  tx=centre[b]-centre[a];ty=centre[b+1]-centre[a+1];tz=centre[b+2]-centre[a+2]
-  let l=hypot(tx,ty,tz)||1;tx/=l;ty/=l;tz/=l
-  ux=0;uy=-tz;uz=ty;l=hypot(uy,uz)||1;uy/=l;uz/=l
-  sx=ty*uz-tz*uy;sy=tz*ux-tx*uz;sz=tx*uy-ty*ux
+ const P=pos.array,Q=nor.array,A=suckers.instanceMatrix.array
+ const ca=Float64Array.from({length:K+1},(_,k)=>cos(k/K*TAU)),sa=Float64Array.from({length:K+1},(_,k)=>sin(k/K*TAU))
+ // Per ring: centre, tangent, toward the suckers, sideways, radius.
+ const F=new Float64Array((R+1)*13)
+ function spline(a,i,t){
+  const p1=a[i],p2=a[i+1],p0=i?a[i-1]:2*p1-p2,p3=i<n-1?a[i+2]:2*p2-p1
+  return .5*(2*p1+(p2-p0)*t+(2*p0-5*p1+4*p2-p3)*t*t+(3*p1-p0-3*p2+p3)*t*t*t)
  }
- arm.userData.bend=(angles,sway,floor)=>{
-  const seg=A.length/R,last=angles.length-1
-  let x=0,y=0,z=0
+ // swell: 0..1 how hard the muscle is working; it shows as bands moving down the body.
+ group.userData.draw=(time,dt,swell,wet)=>{
+  uniforms.slide.value=(uniforms.slide.value+dt*(.5+1.6*wet))%1000;uniforms.wet.value=.35+.65*wet
   for(let j=0;j<=R;j++){
-   const s=j/R,f=s*last,i=min(last-1,Math.floor(f)),th=angles[i]+(angles[i+1]-angles[i])*(f-i)
-   if(j){y+=cos(th)*seg;z+=sin(th)*seg;x=sway*s*s+.35*s*sin(s*7+sway*2)}
-   centre[j*3]=x;centre[j*3+1]=max(y,floor(x,z)+radius(s)*.7);centre[j*3+2]=z
+   const f=j/R*n,i=min(n-1,floor(f)),t=f-i,o=j*13,s=j/R
+   F[o]=spline(X,i,t);F[o+1]=spline(Y,i,t);F[o+2]=spline(Z,i,t)
+   F[o+12]=(rad[i]+(rad[i+1]-rad[i])*t)*(1+(.035+.05*swell)*sin(s*34-time*3.1)*(1-s*.6))
   }
+  // Carry one frame along the body so it never flips, then twist it slowly.
+  let ux=chain.drive.nx,uy=0,uz=chain.drive.nz
   for(let j=0;j<=R;j++){
-   frameAt(j)
-   const s=j/R,r=radius(s),o=j*3
-   for(let k=0;k<=K;k++){
-    const a=k/K*TAU,ca=cos(a),sa=sin(a),i=(j*(K+1)+k)*3
-    const w=r*(1+.05*sin(j*.9+2*sin(a))+.03*sin(3*a+j*2.1))
-    const nx=ux*ca+sx*sa,ny=uy*ca+sy*sa,nz=uz*ca+sz*sa
-    Q[i]=nx;Q[i+1]=ny;Q[i+2]=nz
-    P[i]=centre[o]+w*(nx-.16*ux*ca);P[i+1]=centre[o+1]+w*(ny-.16*uy*ca);P[i+2]=centre[o+2]+w*(nz-.16*uz*ca)
+   const o=j*13,a=max(0,j-1)*13,b=min(R,j+1)*13,s=j/R
+   let tx=F[b]-F[a],ty=F[b+1]-F[a+1],tz=F[b+2]-F[a+2],l=hypot(tx,ty,tz)||1;tx/=l;ty/=l;tz/=l
+   const d=ux*tx+uy*ty+uz*tz;ux-=d*tx;uy-=d*ty;uz-=d*tz
+   l=hypot(ux,uy,uz)
+   if(l<1e-4){ux=ty;uy=-tx;uz=0;l=hypot(ux,uy)||1}
+   ux/=l;uy/=l;uz/=l
+   const sx=ty*uz-tz*uy,sy=tz*ux-tx*uz,sz=tx*uy-ty*ux
+   const w=s*(.75*sin(time*.41+s*2.6)+.35*sin(time*.9-s*5)),cw=cos(w),sw=sin(w)
+   F[o+3]=tx;F[o+4]=ty;F[o+5]=tz
+   F[o+6]=ux*cw+sx*sw;F[o+7]=uy*cw+sy*sw;F[o+8]=uz*cw+sz*sw
+   F[o+9]=sx*cw-ux*sw;F[o+10]=sy*cw-uy*sw;F[o+11]=sz*cw-uz*sw
+  }
+  for(let j=0,i=0;j<=R;j++){
+   const o=j*13,r=F[o+12],a=F[o+6],b=F[o+7],c=F[o+8],d=F[o+9],e=F[o+10],g=F[o+11]
+   for(let k=0;k<=K;k++,i+=3){
+    const p=ca[k],q=sa[k],x=a*p+d*q,y=b*p+e*q,z=c*p+g*q
+    // Flattened under the suckers, ridged along the back.
+    const w=r*(p>.3?1-.16*(p-.3):1+.05*max(0,-p)*sin(j*.9))
+    Q[i]=x;Q[i+1]=y;Q[i+2]=z
+    P[i]=F[o]+w*x;P[i+1]=F[o+1]+w*y;P[i+2]=F[o+2]+w*z
    }
   }
-  for(let n=0;n<N;n++){
-   // Two staggered rows, crowding and shrinking toward the tip.
-   const side=n%2?1:-1,s=.16+.82*(1-(1-(n+.5)/N)**1.35),f=s*R,j=min(R-1,Math.floor(f)),g=f-j
-   frameAt(j)
-   const r=radius(s),a=side*.5,ca=cos(a),sa=sin(a),k=r*.3,o=j*3
-   const nx=ux*ca+sx*sa,ny=uy*ca+sy*sa,nz=uz*ca+sz*sa
-   const bx=ny*tz-nz*ty,by=nz*tx-nx*tz,bz=nx*ty-ny*tx
-   e[0]=bx*k;e[1]=by*k;e[2]=bz*k;e[4]=nx*k;e[5]=ny*k;e[6]=nz*k;e[8]=tx*k;e[9]=ty*k;e[10]=tz*k
-   for(let q=0;q<3;q++){
-    const d=q===0?nx:q===1?ny:nz
-    e[12+q]=centre[o+q]+(centre[o+3+q]-centre[o+q])*g+d*r*.97
-   }
-   suckers.setMatrixAt(n,m)
+  for(let k=0;k<M;k++){
+   // Two staggered rows, crowding and shrinking toward the tip. Each breathes on its own.
+   const s=.12+.865*(1-(1-(k+.5)/M)**1.3),j=min(R-1,floor(s*R)),t=s*R-j,o=j*13,q=k*16
+   const an=(k%2?1:-1)*.52,p=cos(an),v=sin(an),r=F[o+12]+(F[o+25]-F[o+12])*t
+   const z=r*.31*(1+.13*sin(time*1.9+k*2.4)),d=r*.9
+   const x=F[o+6]*p+F[o+9]*v,y=F[o+7]*p+F[o+10]*v,w=F[o+8]*p+F[o+11]*v,tx=F[o+3],ty=F[o+4],tz=F[o+5]
+   A[q]=(y*tz-w*ty)*z;A[q+1]=(w*tx-x*tz)*z;A[q+2]=(x*ty-y*tx)*z
+   A[q+4]=x*z;A[q+5]=y*z;A[q+6]=w*z;A[q+8]=tx*z;A[q+9]=ty*z;A[q+10]=tz*z
+   A[q+12]=F[o]+(F[o+13]-F[o])*t+x*d;A[q+13]=F[o+1]+(F[o+14]-F[o+1])*t+y*d;A[q+14]=F[o+2]+(F[o+15]-F[o+2])*t+w*d;A[q+15]=1
   }
   pos.needsUpdate=nor.needsUpdate=suckers.instanceMatrix.needsUpdate=true
  }
- return arm
+ return group
+}
+
+// Everything seen on and through the surface: one patch of water that knows where
+// the body is. The sea itself is opaque, so what is under it is painted on top.
+// uniforms: pts (x,y,z,radius) along the body, bulk (x,z,angle,strength) of the
+// thing it belongs to, burst (x,z,strength) where it is about to come up.
+function buildSurface(T){
+ const {size,cells,points,lift,hump}=TUNE.surface
+ const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,
+  uniforms:{time:{value:0},lift:{value:lift},strength:{value:0},density:{value:.014},haze:{value:new T.Color(0x647475)},
+   pts:{value:Array.from({length:points},()=>new T.Vector4(0,-50,0,.1))},bulk:{value:new T.Vector4()},burst:{value:new T.Vector3()}},
+  vertexShader:`uniform float time,lift,strength;uniform vec4 pts[${points}];varying vec3 world;varying vec2 local;varying float rise;
+  void main(){
+   vec4 w=modelMatrix*vec4(position,1.);rise=0.;local=position.xz;
+   for(int i=0;i<${points-1};i++){
+    vec2 a=pts[i].xz,b=pts[i+1].xz-a,q=w.xz-a;float t=clamp(dot(q,b)/max(dot(b,b),1e-4),0.,1.);
+    float y=mix(pts[i].y,pts[i+1].y,t),r=mix(pts[i].w,pts[i+1].w,t),d=length(q-b*t);
+    rise=max(rise,exp(-d*d/(.35+2.2*r*r+.3))*smoothstep(-2.4,-.35,y)*(1.-smoothstep(.1,.9,y))*(.35+.65*smoothstep(.05,.5,r)));
+   }
+   rise*=strength;
+   w.y=lift+.155*sin(w.x*.66+time*1.82+.4*sin(w.z*.75))+.068*cos(w.z*.86+w.x*.72+time*1.19)+${hump.toFixed(2)}*rise;
+   world=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;
+  }`,
+  fragmentShader:`uniform float time,strength,density;uniform vec3 haze,burst;uniform vec4 pts[${points}],bulk;varying vec3 world;varying vec2 local;varying float rise;
+  float hash(vec2 s){vec3 a=fract(s.xyx*vec3(.1031,.1030,.0973));a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+  float noise(vec2 s){vec2 f=fract(s),i=floor(s);f=f*f*(3.-2.*f);
+   return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
+  void over(inout vec4 c,vec3 k,float a){a=clamp(a,0.,1.);float o=a+c.a*(1.-a);c=vec4((k*a+c.rgb*c.a*(1.-a))/max(o,1e-4),o);}
+  void main(){
+   vec2 u=world.xz;
+   float n=noise(u*1.6+time*.35),fine=noise(u*7.-time*1.1),mid=noise(u*3.1+vec2(time*.8,-time*.5));
+   // What lies below is bent by the water above it.
+   vec2 bent=u+.2*vec2(sin(u.y*2.3+time*2.1+n*3.),sin(u.x*2.+time*1.7))+.35*(vec2(n,mid)-.5);
+   float pale=0.,core=0.,collar=0.;
+   for(int i=0;i<${points-1};i++){
+    vec2 a=pts[i].xz,b=pts[i+1].xz-a;float l=max(dot(b,b),1e-4);
+    vec2 q=bent-a;float t=clamp(dot(q,b)/l,0.,1.),y=mix(pts[i].y,pts[i+1].y,t),r=mix(pts[i].w,pts[i+1].w,t),d=length(q-b*t),deep=max(0.,-y);
+    float seen=(1.-smoothstep(.0,.5,y-r))*exp(-deep*.42);
+    pale=max(pale,seen*(1.-smoothstep(r*.45,r*1.35+.22+.3*deep,d)));
+    core=max(core,seen*(1.-smoothstep(0.,r*.75+.06,d)));
+    q=u-a;t=clamp(dot(q,b)/l,0.,1.);y=mix(pts[i].y,pts[i+1].y,t);r=mix(pts[i].w,pts[i+1].w,t);d=length(q-b*t);
+    collar=max(collar,(1.-smoothstep(r*.4,r*1.2+.75,abs(y-.1)))*(1.-smoothstep(.12,.5+.5*n,abs(d-r*1.05-.12)))*smoothstep(.0,.12,r));
+   }
+   vec4 c=vec4(0.);
+   // The rest of it: only ever a darkness, slowly turning over.
+   vec2 g=u-bulk.xy;float ca=cos(bulk.z),sa=sin(bulk.z);
+   g=vec2(g.x*ca+g.y*sa,g.y*ca-g.x*sa)/vec2(11.,5.6);
+   over(c,vec3(.004,.010,.012),bulk.w*.8*(1.-smoothstep(.45,1.,length(g)+.22*(n-.5))));
+   // Water piled up over it, shaded like the sea around it.
+   vec3 nrm=normalize(cross(dFdy(world),dFdx(world)));if(nrm.y<0.)nrm=-nrm;
+   nrm=normalize(nrm+.3*vec3(mid-.5,0.,fine-.5));
+   vec3 v=normalize(cameraPosition-world);float fres=.05+.8*pow(1.-max(0.,dot(v,nrm)),4.);
+   over(c,mix(vec3(.012,.036,.038),haze*.9,fres),smoothstep(.04,.4,rise)*.8);
+   over(c,mix(vec3(.17,.24,.21),vec3(.5,.5,.41),core),strength*pale*(.5+.34*core)*(.8+.2*sin(time*1.3+u.x*.6))*(1.-.35*fres));
+   // Broken water: a collar where it stands through, a boil where it will.
+   float foam=collar*(.35+.65*fine)*1.15;
+   float br=length(u-burst.xy),ring=abs(br-(1.15+.3*sin(time*1.7)+.5*(n-.5)));
+   foam+=burst.z*((1.-smoothstep(.0,.55,ring))*(.3+.7*fine)+.75*(1.-smoothstep(.2,1.2,br))*smoothstep(.45,.8,noise(u*5.+time*vec2(1.7,-2.3))));
+   foam+=smoothstep(.25,.85,rise)*smoothstep(.55,.85,fine*.6+mid*.4)*.6;
+   over(c,vec3(.42,.48,.46),foam*strength);
+   float edge=1.-smoothstep(${(size*.4).toFixed(1)},${(size*.495).toFixed(1)},length(local));
+   gl_FragColor=vec4(mix(c.rgb,haze,smoothstep(.16,1.57,distance(cameraPosition,world)*density)),c.a*edge);
+   #include <colorspace_fragment>
+  }`})
+ const mesh=new T.Mesh(new T.PlaneGeometry(size,size,cells,cells).rotateX(-PI/2),mat)
+ mesh.frustumCulled=false;mesh.renderOrder=2;mesh.visible=false
+ return mesh
+}
+
+// The wet dark it leaves on the sand under itself, so that it has weight.
+function buildShade(T,chain,ground){
+ const N=chain.n+1,geo=new T.BufferGeometry(),index=[]
+ const pos=new T.BufferAttribute(new Float32Array(N*9),3).setUsage(T.DynamicDrawUsage)
+ const col=new T.BufferAttribute(new Float32Array(N*12),4).setUsage(T.DynamicDrawUsage)
+ for(let i=0;i<N-1;i++)for(let k=0;k<2;k++){const a=i*3+k;index.push(a,a+1,a+3,a+1,a+4,a+3)}
+ geo.setAttribute('position',pos);geo.setAttribute('color',col);geo.setIndex(index)
+ const m=new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide,
+  polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}))
+ m.frustumCulled=false;m.renderOrder=1
+ m.userData.draw=()=>{
+  const {X,Y,Z,rad,n}=chain
+  for(let i=0;i<=n;i++){
+   const a=max(0,i-1),b=min(n,i+1);let dx=X[b]-X[a],dz=Z[b]-Z[a];const l=hypot(dx,dz)
+   if(l>.05){dx/=l;dz/=l}else{dx=1;dz=0}
+   const g=ground(X[i],Z[i]),up=max(0,Y[i]-g),w=rad[i]*1.5+.16+.14*up
+   for(let k=0;k<3;k++){
+    const x=X[i]-dz*w*(k-1),z=Z[i]+dx*w*(k-1)
+    pos.setXYZ(i*3+k,x,(k===1?g:ground(x,z))+.045,z)
+    col.setXYZW(i*3+k,.01,.012,.013,k===1&&i<n?.72*exp(-up*.75)*smooth(-.1,.15,g):0)
+   }
+  }
+  pos.needsUpdate=col.needsUpdate=true
+ }
+ return m
+}
+
+// Water flung off it. One pool, drawn as streaks and beads.
+function buildDrops(T){
+ const n=TUNE.drops,seg=new T.BufferAttribute(new Float32Array(n*6),3).setUsage(T.DynamicDrawUsage)
+ const dot=new T.BufferAttribute(new Float32Array(n*3),3).setUsage(T.DynamicDrawUsage)
+ const p=new Float32Array(n*3),v=new Float32Array(n*3),life=new Float32Array(n),a=new T.BufferGeometry(),b=new T.BufferGeometry()
+ a.setAttribute('position',seg);b.setAttribute('position',dot);seg.array.fill(-90);dot.array.fill(-90)
+ const lines=new T.LineSegments(a,new T.LineBasicMaterial({color:0xaebcba,transparent:true,opacity:.42,depthWrite:false}))
+ const beads=new T.Points(b,new T.PointsMaterial({color:0xb9c6c3,size:.055,transparent:true,opacity:.6,depthWrite:false}))
+ lines.frustumCulled=beads.frustumCulled=false
+ const group=new T.Group();group.add(lines,beads);group.visible=false
+ let next=0,live=0
+ group.userData={
+  add(x,y,z,vx,vy,vz){const i=next*3;next=(next+1)%n;life[i/3]=1.6;p[i]=x;p[i+1]=y;p[i+2]=z;v[i]=vx;v[i+1]=vy;v[i+2]=vz;live=1.7},
+  update(dt,ground){
+   group.visible=live>0;if(live<=0)return
+   live-=dt
+   for(let k=0,i=0;k<n;k++,i+=3){
+    if(life[k]<=0)continue
+    life[k]-=dt;v[i+1]-=9.8*dt;p[i]+=v[i]*dt;p[i+1]+=v[i+1]*dt;p[i+2]+=v[i+2]*dt
+    if(life[k]<=0||p[i+1]<max(-.1,ground(p[i],p[i+2]))){life[k]=0;p[i+1]=-90;v[i]=v[i+1]=v[i+2]=0}
+    for(let q=0;q<3;q++){dot.array[i+q]=seg.array[i*2+q]=p[i+q];seg.array[i*2+3+q]=p[i+q]-v[i+q]*.028}
+   }
+   seg.needsUpdate=dot.needsUpdate=true
+  }}
+ return group
 }
 
 // Local -z is forward. userData.left/right are the wings, hinged at the body.
@@ -238,27 +551,56 @@ function buildBird(T){
 
 // ---------------------------------------------------------------- sound
 
+// Steady voices are set every frame from `mix`; anything not asked for falls
+// away within .4 s. Single blows go through a bus that cut() closes on every
+// change of state, so nothing outlives what made it.
 function sounds(){
  const G=TUNE.sound,AC=globalThis.AudioContext||globalThis.webkitAudioContext
- let ac,master,surf,surfTone,pan,moan,rise,riseOsc,wings,wingTone,last=0
+ const mix={near:0,tide:0,attention:0,flap:0,side:0,body:0,
+  groan:0,tense:0,creak:0,slither:0,grip:0,heart:0,exhale:0}
+ let ac,master,white,bus,V,last=0,beat=0
+ const gain=(v,to)=>{const g=ac.createGain();g.gain.value=v;g.connect(to);return g}
+ const filter=(type,f,q,to)=>{const b=ac.createBiquadFilter();b.type=type;b.frequency.value=f;b.Q.value=q;b.connect(to);return b}
+ const osc=(type,f,to)=>{const o=ac.createOscillator();o.type=type;o.frequency.value=f;o.connect(to);o.start();return o}
+ const panner=()=>{const p=ac.createStereoPanner?.();if(p)p.connect(master);return p}
  function start(){
   if(ac||!AC)return
   ac=new AC()
-  const gain=(v,to)=>{const g=ac.createGain();g.gain.value=v;g.connect(to);return g}
-  const osc=(type,f,to)=>{const o=ac.createOscillator();o.type=type;o.frequency.value=f;o.connect(to);o.start();return o}
-  master=gain(0,ac.destination)
+  const press=ac.createDynamicsCompressor()
+  press.threshold.value=-20;press.ratio.value=5;press.attack.value=.004;press.release.value=.22;press.connect(ac.destination)
+  master=gain(0,press)
   const buf=ac.createBuffer(1,ac.sampleRate*4,ac.sampleRate),d=buf.getChannelData(0)
   for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1
-  const noise=ac.createBufferSource();noise.buffer=buf;noise.loop=true
-  pan=ac.createStereoPanner?.();if(pan)pan.connect(master)
-  surf=gain(0,pan||master);surfTone=ac.createBiquadFilter();surfTone.frequency.value=420
-  noise.connect(surfTone).connect(surf)
-  wings=gain(0,master);wingTone=ac.createBiquadFilter();wingTone.type='bandpass';wingTone.frequency.value=520;wingTone.Q.value=.8
-  noise.connect(wingTone).connect(wings);noise.start()
-  moan=gain(0,master)
-  const low=ac.createBiquadFilter();low.frequency.value=170;low.connect(moan)
+  white=buf
+  const noise=ac.createBufferSource();noise.buffer=buf;noise.loop=true;noise.start()
+  V={shorePan:panner(),bodyPan:panner()}
+  const shore=V.shorePan||master,body=V.bodyPan||master
+  // The sea, and something in it that is not the sea.
+  V.surf=gain(0,shore);V.surfTone=filter('lowpass',420,.7,V.surf);noise.connect(V.surfTone)
+  V.wings=gain(0,master);noise.connect(filter('bandpass',520,.8,V.wings))
+  V.moan=gain(0,master);const low=filter('lowpass',170,.7,V.moan)
   osc('sawtooth',41,low);osc('sawtooth',43.1,low);osc('triangle',81,gain(.5,low))
-  rise=gain(0,master);riseOsc=osc('triangle',40,rise)
+  // Groan: two rough voices through a wet throat. Tension raises them and opens it.
+  V.groan=gain(0,body);V.throat=[[210,5,1],[430,7,.6],[900,9,.22]].map(([f,q,g])=>filter('bandpass',f,q,gain(g,V.groan)))
+  const chest=filter('lowpass',130,.8,gain(1.1,V.groan)),shape=ac.createWaveShaper()
+  shape.curve=Float32Array.from({length:257},(_,i)=>Math.tanh((i/128-1)*2.6));shape.connect(chest);for(const t of V.throat)shape.connect(t)
+  V.voices=[osc('sawtooth',36,gain(.5,shape)),osc('sawtooth',37.7,gain(.5,shape)),osc('triangle',18,gain(.5,shape))]
+  // Gargle: noise shaking the pitch.
+  V.gargle=gain(0,V.voices[0].detune);V.gargle.connect(V.voices[1].detune);noise.connect(filter('lowpass',14,1,V.gargle))
+  // Creak: slow pulses ringing in something tight. Stick, slip, stick.
+  V.creak=gain(0,body);V.ticks=osc('sawtooth',17,gain(0,ac.destination))
+  for(const [f,q,g] of [[640,14,1],[1130,18,.7],[1870,20,.35]]){const r=filter('bandpass',f,q,gain(g*3,V.creak));V.ticks.connect(r)}
+  V.tickJitter=gain(0,V.ticks.frequency);noise.connect(filter('lowpass',7,1,V.tickJitter))
+  // The same, close and low, against your own ribs.
+  V.grip=gain(0,master);V.squeeze=osc('sawtooth',23,filter('bandpass',310,11,gain(3,V.grip)));V.squeeze.connect(filter('bandpass',545,13,gain(1.6,V.grip)))
+  V.gripJitter=gain(9,V.squeeze.frequency);noise.connect(filter('lowpass',5,1,V.gripJitter))
+  // Slither: grains of wet sand.
+  V.slither=gain(0,body);V.grain=gain(.4,V.slither);V.sand=filter('bandpass',1700,.9,V.grain);noise.connect(V.sand)
+  const rough=gain(5,V.grain.gain);noise.connect(filter('lowpass',19,1,rough))
+  // The long breath out as it goes under, and the foam closing.
+  V.exhale=gain(0,body);V.breath=filter('lowpass',900,1.2,V.exhale);noise.connect(V.breath)
+  V.hiss=gain(0,body);noise.connect(filter('highpass',4200,.5,V.hiss))
+  bus=gain(1,body)
   // The pause menu stops the frame loop, so nothing else would silence this.
   setInterval(()=>{if(ac.state==='running'&&performance.now()-last>300)ac.suspend()},150)
  }
@@ -267,42 +609,78 @@ function sounds(){
   addEventListener('keydown',once);addEventListener('pointerdown',once)
  }
  const ease=(p,v,t)=>p.setTargetAtTime(v,ac.currentTime,t)
- return {
-  update(quiet,near,tide,attention,side,warn,flap,t){
+ // A burst of noise or a tone with a sharp front and an exponential tail.
+ function burst(level,time,type,from,to,q,out=bus,delay=0){
+  const t=ac.currentTime+delay,g=gain(0,out)
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(level,t+.004);g.gain.exponentialRampToValueAtTime(.0008,t+time)
+  let src
+  if(type==='tone'){src=ac.createOscillator();src.connect(g);src.frequency.setValueAtTime(from,t);src.frequency.exponentialRampToValueAtTime(to,t+time*.7)}
+  else{const f=filter(type,from,q,g);f.frequency.setValueAtTime(from,t);f.frequency.exponentialRampToValueAtTime(to,t+time*.8)
+   src=ac.createBufferSource();src.buffer=white;src.connect(f)}
+  src.start(t,type==='tone'?undefined:Math.random()*2);src.stop(t+time+.02)
+ }
+ const ready=()=>ac&&ac.state==='running'&&master
+ return {mix,
+  get context(){return ac},
+  update(quiet,t,dt){
    if(!ac)return
    last=performance.now()
    if(ac.state==='suspended')ac.resume()
-   ease(master.gain,quiet?0:G.master,quiet?.02:.2)
+   ease(master.gain,quiet?0:G.master,quiet?.02:.1)
    if(quiet)return
-   const wave=.55+.3*sin(t*.71)+.15*sin(t*1.13+1)
-   ease(surf.gain,near*(G.surf+G.tide*tide)*wave,.25)
-   ease(surfTone.frequency,380+260*wave+900*tide,.3)
-   if(pan)ease(pan.pan,side*.7,.2)
-   ease(moan.gain,G.moan*smooth(.2,.9,attention)*max(0,sin(t*.37)*.6+.4*sin(t*.23+2)+.25),.5)
-   ease(rise.gain,warn<0?0:G.rise*(.25+.75*warn),.08)
-   ease(riseOsc.frequency,warn<0?40:40*2**(1.7*warn),.05)
-   ease(wings.gain,G.wings*flap,.025)
+   const M=mix,F=G.fade,wave=.55+.3*sin(t*.71)+.15*sin(t*1.13+1),x=M.tense
+   ease(V.surf.gain,M.near*(G.surf+G.tide*M.tide)*wave,.25)
+   ease(V.surfTone.frequency,380+260*wave+900*M.tide,.3)
+   if(V.shorePan)ease(V.shorePan.pan,clamp(M.side*.7,-1,1),.2)
+   if(V.bodyPan)ease(V.bodyPan.pan,clamp(M.body*.85,-1,1),.06)
+   ease(V.moan.gain,M.groan>0?0:G.moan*smooth(.2,.9,M.attention)*max(0,sin(t*.37)*.6+.4*sin(t*.23+2)+.25),F)
+   ease(V.wings.gain,G.wings*M.flap,.025)
+   ease(V.groan.gain,G.groan*M.groan*(.7+.3*sin(t*1.9+sin(t*.7)*2)),F)
+   const f=34*2**(1.25*x)*(1+.05*sin(t*2.3))
+   ease(V.voices[0].frequency,f,.08);ease(V.voices[1].frequency,f*1.047,.08);ease(V.voices[2].frequency,f*.5,.08)
+   ease(V.gargle.gain,900*(1-.4*x),.1)
+   V.throat.forEach((b,i)=>ease(b.frequency,[190,410,860][i]*(1+.55*x+.16*sin(t*1.3+i*1.9)),.1))
+   ease(V.creak.gain,G.creak*M.creak,F);ease(V.ticks.frequency,11+34*x,.08);ease(V.tickJitter.gain,60+160*x,.1)
+   ease(V.slither.gain,G.slither*M.slither,F);ease(V.sand.frequency,1300+900*M.slither+300*sin(t*3.1),.08)
+   ease(V.grip.gain,G.grip*M.grip*(.6+.4*sin(t*2.7)),F);ease(V.squeeze.frequency,15+20*M.grip+5*sin(t*1.1),.1)
+   ease(V.exhale.gain,G.exhale*M.exhale,F);ease(V.breath.frequency,220+900*M.exhale,.15);ease(V.hiss.gain,G.hiss*M.exhale,F)
+   if(M.heart>0&&(beat-=dt)<=0){
+    beat=.78-.34*M.heart
+    burst(G.heart*M.heart,.17,'tone',62,34,0);burst(G.heart*.7*M.heart,.15,'tone',52,30,0,bus,.17)
+   }else if(!M.heart)beat=0
   },
-  thump(){
+  // Close the bus on whatever was still ringing.
+  cut(){
    if(!ac)return
-   const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain()
-   o.frequency.setValueAtTime(78,t);o.frequency.exponentialRampToValueAtTime(24,t+.5)
-   g.gain.setValueAtTime(TUNE.sound.thump,t);g.gain.exponentialRampToValueAtTime(.001,t+.75)
-   o.connect(g).connect(master);o.start();o.stop(t+.8)
-  }
- }
+   const old=bus;old.gain.setTargetAtTime(0,ac.currentTime,G.fade);bus=gain(1,V.bodyPan||master)
+   setTimeout(()=>old.disconnect(),900)
+  },
+  crack(k=1){if(ready()){burst(G.crack*k,.09,'highpass',3400,900,.8);burst(G.crack*.5*k,.05,'bandpass',5200,2400,2)}},
+  whoosh(k=1){if(ready())burst(.22*k,.42,'bandpass',300,1500,1.4)},
+  impact(k=1){
+   if(!ready())return
+   burst(G.slap*k,.34,'lowpass',2600,240,1.6);burst(G.slap*.55*k,.2,'bandpass',900,380,3,bus,.018)
+   burst(G.slap*.3*k,.5,'highpass',2600,5200,.6,bus,.05)
+   burst(G.thump*k,.75,'tone',82,23,0)
+  }}
 }
 
 // ---------------------------------------------------------------- rules
 
 export function create(ctx){
  const {T,scene,ground,player,torch}=ctx
- const S=TUNE.shore,N=TUNE.attention,W=TUNE.wake,E=TUNE.tide,A=TUNE.arm,B=TUNE.birds
- const wake=buildWake(T),tide=buildTide(T),arm=buildArm(T),foam=arm.userData.foam,audio=sounds()
- scene.add(wake,tide,arm,foam)
+ const S=TUNE.shore,N=TUNE.attention,W=TUNE.wake,E=TUNE.tide,H=TUNE.hunt,R=TUNE.probe,G=TUNE.grab,B=TUNE.birds
+ const wake=buildWake(T),tide=buildTide(T),surface=buildSurface(T),drops=buildDrops(T),audio=sounds(),mix=audio.mix
+ const make=kind=>{const c=makeChain(ground,TUNE.body[kind]);return {c,D:c.drive,skin:buildTentacle(T,c,TUNE.body[kind]),shade:buildShade(T,c,ground)}}
+ const main=make('main'),other=make('second'),C=main.c,D=main.D
+ scene.add(wake,tide,surface,main.skin,main.shade,other.skin,other.shade,drops)
+ for(const o of [main.skin,main.shade,other.skin,other.shade])o.visible=false
  // state is returned for debugging; nothing in the game reads it.
- const state={attention:0,shore:99,phase:'idle',reach:0,wet:false,safeAt:A.grace,birds:'fly'}
+ const state={attention:0,shore:99,phase:'idle',at:0,reach:0,wet:false,safeAt:H.grace,birds:'fly',
+  kind:'',events:0,strikes:0,freed:0,held:0,chain:C,drive:D,force:null,second:false}
 
+ // While it is only warning, the sea goes on noticing the player.
+ const quietPhase=()=>state.phase==='idle'||state.phase==='nose'||state.phase==='probe'||state.phase==='draw'
  // Nearest waterline. (x,z) is on it, (nx,nz) points from the player out to sea.
  const shore={d:99,x:0,z:0,nx:0,nz:1}
  function alongRay(a,limit){
@@ -370,7 +748,7 @@ export function create(ctx){
  // -- wake
  const w={x:0,z:0,yaw:0,vis:0,move:0,placed:false},wu=wake.userData.uniforms
  function swim(s){
-  const a=state.attention,busy=state.phase!=='idle',dt=s.dt
+  const a=state.attention,busy=!quietPhase(),dt=s.dt
   let show=a>W.from&&sd<W.maxShore&&!busy?smooth(W.from,W.from+.15,a):0
   if(sd<90){
    const out=sd+W.far+(W.near-W.far)*smooth(W.from,1,a)
@@ -395,10 +773,10 @@ export function create(ctx){
  const tp=tide.geometry.attributes.position
  let tideWait=0
  function flood(s){
-  const live=state.phase==='idle'||state.phase==='rear'
+  const live=quietPhase()||state.phase==='come'||state.phase==='stalk'
   const want=live&&shore.d<N.band&&!s.top?E.reach*smooth(E.from,E.full,state.attention):0
   state.reach+=clamp(want-state.reach,-E.speed*s.dt,E.speed*s.dt)
-  state.wet=state.phase==='idle'&&state.reach>.4&&shore.d<state.reach
+  state.wet=quietPhase()&&state.reach>.4&&shore.d<state.reach
   tide.visible=state.reach>.05&&sd<90
   if(!tide.visible||(tideWait-=s.dt)>0)return
   tideWait=1/E.hz
@@ -416,79 +794,370 @@ export function create(ctx){
   tp.needsUpdate=true
  }
 
- // -- the arm
- const bend=new Float32Array(A.rear.length),HIDE=-A.length-2
- let at=0,armWait=0,ax=0,az=0,ay=HIDE,nx=0,nz=1,warm=4,rootOut=A.offshore
- const cosY=()=>nz,sinY=()=>nx // arm.rotation.y=atan2(inland x, inland z)
- // Local floor for the arm: keeps it on top of the sand instead of through it.
- function floor(x,z){
-  const c=cosY(),n=sinY()
-  return ground(ax+x*c+z*n,az-x*n+z*c)-ay
+ // -- the tentacle
+ const su=surface.material.uniforms,shared=()=>ctx.shared
+ const px=n=>player.x+sx*n,pz=n=>player.z+sz*n // n metres seaward of the player
+ // The last couple of seconds of the player's path, ten a second.
+ const trail={x:new Float32Array(32),z:new Float32Array(32),i:0,wait:0}
+ let lastX=player.x,lastZ=player.z,vx=0,vz=0,ownX=0,ownZ=0,shift=false,warm=4
+ let at=0,span=0,probeWait=0,seed=0,side=0,offshore=H.offshore,pale=0,burst=0,wetness=0,bulkSpin=0,shed=0
+ let kind='',lead=.8,feinted=false,out=0,lx=0,lz=0,ldx=0,ldz=0,from=1,struck=false,tension=0
+ let coil=0,coilX=0,coilZ=0,slack=0,seenX=0,seenZ=0
+ if(globalThis.addEventListener){
+  const key=e=>{if(e.code==='ShiftLeft'||e.code==='ShiftRight')shift=e.type==='keydown'}
+  addEventListener('keydown',key);addEventListener('keyup',key);addEventListener('blur',()=>{shift=false})
  }
- function setPhase(p){state.phase=p;at=0;armWait=0}
- function lethal(s){return !ctx.burnMode&&!s.top&&!s.won&&!(s.dead>0)&&s.elapsed>=max(state.safeAt,ctx.shared?.safeUntil||0)}
- function reachOut(s){
-  const dt=s.dt
-  if(state.phase==='idle'){
-   if(warm>0){arm.visible=foam.visible=true;arm.position.y=-60;foam.material.uniforms.strength.value=0;warm--;return}
-   arm.visible=foam.visible=false
-   if(state.attention>=A.at&&shore.d<A.band&&lethal(s)){
-    findShore()
-    if(shore.d>=A.band)return
-    sx=shore.nx;sz=shore.nz;sd=shore.d
-    setPhase('rear');rootOut=A.offshore
-    nx=-sx;nz=-sz;ax=shore.x+sx*rootOut;az=shore.z+sz*rootOut
-    ctx.say('Get away from the water.')
-    scatterBirds()
-   }else return
+ function watch(s){
+  ownX=player.x-lastX;ownZ=player.z-lastZ
+  if(hypot(ownX,ownZ)>2.5){ownX=ownZ=0;vx=vz=0} // moved by something else
+  if(s.dt>1e-4){const k=1-exp(-s.dt/.12);vx+=(ownX/s.dt-vx)*k;vz+=(ownZ/s.dt-vz)*k}
+  if((trail.wait-=s.dt)<=0){trail.wait=.1;trail.i=(trail.i+1)%32;trail.x[trail.i]=player.x;trail.z[trail.i]=player.z}
+ }
+ const inHide=()=>{const a=shared()?.hides;if(a)for(const h of a)if(hypot(player.x-h.x,player.z-h.z)<h.r)return true;return false}
+ // Something solid between the player and the water, close enough to crouch behind.
+ function covered(){
+  if(inHide())return true
+  const dx=D.rx-player.x,dz=D.rz-player.z,l=hypot(dx,dz)||1
+  for(const [x,z,r] of ctx.blockers){
+   if(r<.45)continue
+   const a=((x-player.x)*dx+(z-player.z)*dz)/l
+   if(a>0&&a<r+2.2&&abs((x-player.x)*dz-(z-player.z)*dx)/l<r+.15)return true
   }
-  at+=dt
-  const p=state.phase
-  if((p==='rear'||p==='fall')&&(s.top||s.won)){setPhase('back');state.attention=A.after;return}
-  let rear=1,slam=0,lift=1
-  if(p==='rear'||p==='fall'){
-   state.attention=1
-   // The root slides along the coast to stay in front of the player.
-   if(sd<90){
-    const gx=player.x+sx*(sd+rootOut)-ax,gz=player.z+sz*(sd+rootOut)-az,l=hypot(gx,gz)
-    if(l>.001){const k=min(1,A.follow*dt/l);ax+=gx*k;az+=gz*k}
-    nx=-sx;nz=-sz
+  return false
+ }
+ const lethal=s=>!ctx.burnMode&&!s.top&&!s.won&&!(s.dead>0)&&s.elapsed>=max(state.safeAt,shared()?.safeUntil||0)
+ function kill(s){
+  findShore()
+  if(shore.d>H.limit||!lethal(s))return false
+  ctx.kill('The sea wanted me near it.');return true
+ }
+ function go(phase,time=0){state.phase=phase;at=0;span=time;struck=false;audio.cut()}
+ function aim(x,y,z,ease,power,lag,lay){D.tx=x;D.ty=y;D.tz=z;D.ease=ease;D.power=power;D.lag=lag;D.lay=lay}
+ // Bring the root to a place offshore of the player, in water deep enough to hide it.
+ function berth(off,along,rate,dt,depth){
+  if(sd>90)return
+  let x=px(sd+off)-sz*along,z=pz(sd+off)+sx*along
+  for(let i=0;i<4&&ground(x,z)>-.7;i++){x+=sx*1.5;z+=sz*1.5}
+  const dx=x-D.rx,dz=z-D.rz,l=hypot(dx,dz)
+  if(l>.001){const k=min(1,rate*dt/l);D.rx+=dx*k;D.rz+=dz*k}
+  D.ry+=(depth-D.ry)*(1-exp(-2*dt))
+  const ix=px(sd)-D.rx,iz=pz(sd)-D.rz,q=hypot(ix,iz)||1,k=1-exp(-3*dt)
+  D.nx+=(ix/q-D.nx)*k;D.nz+=(iz/q-D.nz)*k;const m=hypot(D.nx,D.nz)||1;D.nx/=m;D.nz/=m
+ }
+ function bow(way){D.bx=-sz*way;D.bz=sx*way}
+ // Lay it out far offshore, pointing in.
+ function launch(far){
+  findShore();if(shore.d>90)return false
+  sx=shore.nx;sz=shore.nz;sd=shore.d
+  D.rx=px(sd+far+C.length*.75);D.rz=pz(sd+far+C.length*.75);D.ry=-1.3;D.nx=-sx;D.nz=-sz
+  D.tx=px(sd+far);D.ty=-.7;D.tz=pz(sd+far)
+  D.coil=coil=D.limp=D.curl=D.slick=0;D.power=1;D.wave=.5;D.rate=2
+  seed=Math.random()*99;from=Math.random()<.5?-1:1;pale=0;bow(from)
+  D.rocks=ctx.blockers.filter(([x,z,r])=>r>.5&&r<3&&hypot(x-player.x,z-player.z)<18)
+  C.reset();return true
+ }
+ function splash(x,y,z,n,power){
+  for(let i=0;i<n;i++){const a=Math.random()*TAU,v=power*(.3+Math.random());drops.userData.add(x+cos(a)*.3,y+.1,z+sin(a)*.3,cos(a)*v*.6,v*(.6+Math.random()*.7),sin(a)*v*.6)}
+ }
+ // Has the body itself touched the player? Asked at every step of the chain.
+ function touching(reach,high){
+  for(let i=9;i<C.n;i++){
+   const ax=C.x[i],az=C.z[i],dx=C.x[i+1]-ax,dz=C.z[i+1]-az
+   const t=clamp(((player.x-ax)*dx+(player.z-az)*dz)/(dx*dx+dz*dz||1)),r=C.rad[i]
+   if(hypot(ax+dx*t-player.x,az+dz*t-player.z)<reach+r){
+    const y=C.y[i]+(C.y[i+1]-C.y[i])*t
+    if(y-r<player.y+high&&y+r>player.y+.12)return true
    }
   }
-  if(p==='rear'){
-   lift=1-(1-clamp(at/A.rise))**3
-   rear=.45+.55*smooth(0,A.rise,at)+.16*smooth(A.warn-.7,A.warn,at)
-   if(at>=A.warn)setPhase('fall')
-  }else if(p==='fall'){
-   slam=clamp(at/A.fall)**2.2;rear=1.16
-   if(at>=A.fall){
-    slam=1;armWait=0
-    findShore()
-    audio.thump()
-    setPhase('hold');state.attention=A.after
-    if(shore.d<A.kill&&lethal(s))ctx.kill('The sea wanted me near it.')
+  return false
+ }
+ let hit=false
+ const feel=()=>{if(!hit)hit=state.phase==='sweep'?touching(.42,1.6):touching(.5,1.7)}
+ function predict(t){lx=player.x+vx*t;lz=player.z+vz*t}
+ function choose(){
+  if(state.force)return state.force
+  const along=abs(vx*-sz+vz*sx),w={...H.weights}
+  if(along>3)w.sweep*=1.5
+  if(hypot(vx,vz)<1)w.grab*=1.5
+  if(covered()){w.sweep*=.15;w.lash*=.8}
+  if(sd>6.5)w.sweep*=.4
+  if(w[kind])w[kind]*=.45
+  let r=Math.random()*(w.sweep+w.lash+w.grab)
+  return (r-=w.sweep)<0?'sweep':(r-=w.lash)<0?'lash':'grab'
+ }
+ function sink(){shared()?.release?.('sea',now);state.attention=H.after;go('sink',H.sink)}
+ function after(){ // a strike is spent: again, or enough
+  if(state.strikes<H.strikes&&shore.d<H.limit&&Math.random()<H.persist){side=-side||pick([-H.side,H.side]);go('stalk',pick(H.again))}
+  else sink()
+ }
+ let now=0
+ function hunt(s){
+  const dt=s.dt,t=s.elapsed;now=t
+  let p=state.phase
+  if(p==='idle'){
+   if(warm>0){ // compile every shader before it is needed
+    warm--;main.skin.visible=other.skin.visible=main.shade.visible=other.shade.visible=surface.visible=drops.visible=warm>0;su.strength.value=0
+    return
+   }
+   probeWait-=dt
+   const a=state.attention
+   if(s.top||s.won)return
+   if((a>=H.at||state.force)&&shore.d<H.band&&lethal(s)&&(shared()?.claim?shared().claim('sea',t):true)){
+    if(!launch(9))return
+    state.events++;state.strikes=0;feinted=false;kind='';side=pick([-H.side,H.side]);lead=pick(H.lead);offshore=H.offshore;out=0
+    go('come',pick(H.come));scatterBirds()
+   }else if(a>=R.at&&shore.d<R.band&&probeWait<=0){
+    if(!launch(8))return
+    side=pick([-3,3]);go('nose',R.nose)
+   }else return
+   p=state.phase
+  }
+  const hunting=p!=='nose'&&p!=='probe'&&p!=='draw'&&p!=='sink'
+  if(hunting){
+   shared()?.claim?.('sea',t);state.attention=1
+   if(!lethal(s)){sink();p='sink'}
+  }else if((s.top||s.won)&&(p==='nose'||p==='probe')){go('draw',R.draw);p='draw'}
+  // Below 30 fps the body runs slow, so the strike's clock runs slow with it.
+  const step=min(dt,TUNE.chain.most/TUNE.chain.hz);at+=step
+  const u=span?clamp(at/span):0,W1=wander(t,seed),W2=wander(t*1.17,seed+5),W3=wander(t*.83,seed+11)
+  hit=false
+  let touch=null,wantBurst=0,wantCoil=0,wantCurl=.7*W3,wantPale=1
+  mix.groan=mix.creak=mix.slither=mix.grip=mix.heart=mix.exhale=0
+  D.slick=0;D.wave+=(.55-D.wave)*min(1,2*dt);D.rate=2;D.limp+=(0-D.limp)*min(1,5*dt)
+
+  if(p==='nose'||p==='come'){
+   // Under the water, coming in: only a paleness, and the surface lifting over it.
+   const c=p==='come',near=2.2-1.4*u
+   berth(c?17-9*u:16-7*u,side*u,c?11:7,dt,-1.25)
+   aim(px(sd+near)-sz*(side*.25+W1),-.35-.35*(1-u),pz(sd+near)+sx*(side*.25+W1),5,1,.45,1)
+   D.wave=1.5;D.rate=3.2;wantCurl=.2*W3;wantBurst=smooth(.45,1,u)
+   mix.groan=c?.35*u:.12*u;tension=.1*u
+   if(at>=span){
+    if(c){go('stalk',pick(H.stalk));ctx.say('Get away from the water.');splash(C.x[C.n],0,C.z[C.n],18,3)}
+    else{go('probe',pick(R.feel));splash(C.x[C.n],0,C.z[C.n],7,1.6)}
+   }
+  }else if(p==='probe'){
+   // It feels its way to where the player was, and stops short of where they are.
+   const j=(trail.i-Math.round(R.memory*10)+32)%32
+   berth(9,side,3,dt,-1.6)
+   let dx=trail.x[j]-px(sd),dz=trail.z[j]-pz(sd),l=hypot(dx,dz)||1
+   const near=hypot(C.x[C.n]-player.x,C.z[C.n]-player.z)
+   const far=min(l,R.reach)*smooth(0,.6,u)
+   let x=px(sd)+dx/l*far-sz*.85*W1*1.4,z=pz(sd)+dz/l*far+sx*.85*W1*1.4
+   const gx=x-player.x,gz=z-player.z,g=hypot(gx,gz)||1
+   if(g<R.keep){x=player.x+gx/g*R.keep;z=player.z+gz/g*R.keep}
+   const tap=max(0,sin(t*2.3+2*W2))**2
+   aim(x,ground(x,z)+.1+.42*tap,z,4,1.15,.35,.8);bow(from)
+   D.wave=.42;D.slick=.7;wantCurl=.5+.7*W3
+   mix.slither=.35+.5*(1-tap);mix.groan=.1;tension=0
+   if(at>=span||near<R.flinch||shore.d>R.band+4)go('draw',R.draw)
+  }else if(p==='draw'){
+   berth(10+6*u,side,4,dt,-1.6-1.5*u)
+   aim(px(sd+3+7*u),-.9-1.6*u,pz(sd+3+7*u),5,1.1,.12,1)
+   wantCurl=1.1*(1-u);wantPale=1-smooth(.35,1,u)
+   mix.exhale=.4*(1-u);mix.slither=.4*(1-u);tension=0
+   if(at>=span){go('idle');probeWait=pick(R.again);hide();return}
+  }else if(p==='stalk'){
+   // Up, swaying, and always looking a little ahead of where they are going.
+   const rise=smooth(0,1.1,at),hidden=inHide()
+   if(!hidden){predict(lead);seenX=lx;seenZ=lz}
+   offshore+=((sd>5?6.5:H.offshore)-offshore)*min(1,dt)
+   berth(offshore,side+1.5*W2,H.follow,dt,-H.depth)
+   const dx=seenX-px(sd),dz=seenZ-pz(sd),k=.3+.16*W2,gx=px(sd-0)+dx*k,gz=pz(sd)+dz*k
+   aim(gx-sz*1.9*W1,.4+rise*(4.4+1.5*W2+1.5*u),gz+sx*1.9*W1,3.2,1,.38,.12+.1*W3)
+   D.wave=.85+.3*W3;wantCurl=.35+1.15*W3
+   tension=.15+.75*u;mix.groan=.55+.45*u;mix.creak=.12+.35*u*u;mix.exhale=.3*(1-rise)
+   out=shore.d>H.limit-.5||hidden?out+dt:max(0,out-dt)
+   if(out>H.patience)sink()
+   else if(at>=span&&!hidden&&shore.d<H.limit-.5){
+    if(!feinted&&Math.random()<H.feint){
+     feinted=true;const beside=pick(H.feintBeside),w=-sign(vx*-sz+vz*sx||W1||1)
+     lx=player.x-sz*w*beside+sx*.8;lz=player.z+sx*w*beside+sz*.8;kind='feint';go('rear',H.rear*.75)
+    }else ready()
+   }
+  }else if(p==='rear'){
+   // Everything drawn back and up. This is the half second to change direction in.
+   berth(offshore,side,1.5,dt,-H.depth)
+   tension=.9+.1*u;mix.groan=1;mix.creak=1;wantCurl=-1.3*u
+   if(kind==='sweep'){
+    const a=-from*TUNE.sweep.arc*1.05,l=offshore+4,c=cos(a),q=sin(a)
+    aim(D.rx+(D.nx*c-D.nz*q)*l,1.6+2.2*sin(u*PI),D.rz+(D.nz*c+D.nx*q)*l,9,1.9,.16,.55);bow(from)
+   }else if(kind==='grab')aim(px(sd-.5)-sz*W1,1.1+1.2*sin(u*PI),pz(sd-.5)+sx*W1,8,1.6,.2,.45)
+   else aim(px(sd+1.5)+(lx-px(sd))*-.15,9.4,pz(sd+1.5)+(lz-pz(sd))*-.15,9,1.9,.16,0)
+   if(at>=span){
+    if(kind==='feint')go('feint',.5);else{go(kind==='grab'?'reach':kind,kind==='sweep'?TUNE.sweep.time:kind==='grab'?G.reach:.5);state.strikes++}
+    kind==='grab'||kind==='sweep'?audio.whoosh(.8):audio.crack(kind==='feint'?.7:1)
+   }
+  }else if(p==='lash'||p==='feint'){
+   const past=p==='lash'?TUNE.lash.past:.2,x=lx+ldx*past,z=lz+ldz*past,[soon,late]=TUNE.lash.fall
+   D.limp=0;aim(x,ground(x,z)+.05,z,34,3.3,.07,0);D.wave=.12;wantCurl=0
+   tension=1;touch=p==='lash'&&!struck?feel:null
+   mix.creak=.4
+   let low=9;for(let i=C.n-8;i<=C.n;i++)low=min(low,C.y[i]-C.low[i]-C.rad[i])
+   if(at>=soon&&low<.25||at>=late){
+    const e=max(0,min(C.n,C.n-3))
+    splash(C.x[e],C.low[e],C.z[e],36,4.6);audio.crack(.6)
+    if(p==='lash'){
+     // Under it, or within an arm's width of the line it fell along.
+     const a=clamp((player.x-lx)*ldx+(player.z-lz)*ldz,-3,past),off=hypot(player.x-lx-ldx*a,player.z-lz-ldz*a)
+     struck=true;if(off<TUNE.lash.width&&!inHide()&&kill(s))return
+     go('hold',H.hold)
+    }else{go('rest',pick(H.rest));side=clamp(-side*1.3||H.side,-6,6)}
+    audio.impact(p==='lash'?1:.8)
    }
   }else if(p==='hold'){
-   slam=1;if(at>=A.hold)setPhase('back')
-  }else if(p==='back'){
-   const k=smooth(0,1,at/A.back)
-   slam=1-.35*k;lift=1-k*k
-   ax-=nx*3.2*dt;az-=nz*3.2*dt // dragged out to sea as it sinks
-   if(at>=A.back){setPhase('idle');arm.visible=foam.visible=false;return}
+   // Spent. It lies where it fell, and then gathers itself.
+   D.limp=.95*(1-smooth(.35,1,u));D.power=1;aim(C.x[C.n],C.low[C.n]+.2,C.z[C.n],3,.9,.3,.5);D.wave=.3
+   wantCurl=1.2*smooth(.4,1,u);mix.slither=.5*smooth(.3,1,u);tension=.2;mix.groan=.3*u
+   berth(offshore,side*.2,1,dt,-H.depth)
+   if(at>=span)after()
+  }else if(p==='rest'){
+   // It missed, it seems. The root is already somewhere else.
+   const k=smooth(.2,1,u);D.limp=.9*(1-smooth(0,.3,u))
+   berth(offshore,side,9,dt,-H.depth);mix.slither=.7*(1-k)+.15;mix.groan=.5*k;tension=.3+.5*k
+   aim(px(sd-1)-sz*W1,.6+3.6*k,pz(sd-1)+sx*W1,5,1.1,.3,.35*(1-k));wantCurl=1.1*(1-k)-.5*k
+   if(at>=span-H.rear){inHide()?go('stalk',1):ready()}
+  }else if(p==='sweep'){
+   // Low and flat along the beach, the tip trailing behind the elbow.
+   const e=smooth(-.12,1,at/TUNE.sweep.time),a=from*TUNE.sweep.arc*(2*e-1.05),l=offshore+TUNE.sweep.inland-.6,c=cos(a),q=sin(a)
+   const x=D.rx+(D.nx*c-D.nz*q)*l,z=D.rz+(D.nz*c+D.nx*q)*l
+   D.limp=0;D.slick=.96;aim(x,max(0,ground(x,z))+.45,z,30,2.7,.13,.86);bow(-from);D.wave=.15;wantCurl=.3
+   tension=.9;mix.slither=1;mix.creak=.3;touch=struck?null:feel
+   if(at>=span)go('hold',H.hold*.8)
+  }else if(p==='reach'){
+   // A blind hand, quick, close to the ground. It follows; it is slower than a sprint.
+   const hidden=inHide(),v=G.speed*smooth(-.1,.4,at)
+   if(at<=step){lx=C.x[C.n];lz=C.z[C.n]}
+   if(!hidden){predict(.12);seenX=lx0(lx);seenZ=lz0(lz)}
+   const dx=seenX-handX,dz=seenZ-handZ,l=hypot(dx,dz)||1,k=min(1,v*step/l)
+   handX+=dx*k;handZ+=dz*k
+   berth(max(3.4,min(offshore,14-sd)),side*.3,5,dt,-H.depth)
+   aim(handX,ground(handX,handZ)+.55+.25*W1,handZ,20,2.1,.1,.3);D.wave=.25;D.slick=.6;wantCurl=-.5
+   tension=.8;mix.slither=.9;mix.groan=.6
+   let near=9;for(let i=C.n-7;i<=C.n;i++)near=min(near,hypot(C.x[i]-player.x,C.z[i]-player.z))
+   findShore()
+   if(!hidden&&near<G.catch&&hypot(handX-player.x,handZ-player.z)<G.catch&&shore.d<=H.limit){
+    go('grab',G.longest);state.freed=0;D.turn=from;coilX=player.x;coilZ=player.z
+    ctx.say('It has me. Sprint inland.');audio.impact(.35);rouse()
+   }else if(at>=span||shore.d>H.limit+1)go('hold',H.hold*.6)
+  }else if(p==='grab'){
+   if(hold(s))return
+   wantCoil=1;D.slick=1;tension=.5+.5*u;mix.grip=1-.5*slack;mix.heart=.55+.45*clamp(at/G.time);mix.creak=.25;mix.groan=.35
+  }else if(p==='sink'){
+   const k=smooth(0,1,u)
+   berth(offshore+5*k,side,3,dt,-H.depth-4*k)
+   aim(px(sd+2+5*u),1.6*(1-u)-3.5*u,pz(sd+2+5*u),2.6,.8,.35,.3+.5*u);D.limp=.45*sin(PI*u)
+   wantCurl=1.4*(1-u);D.wave=.6;tension=.1;wantPale=1-smooth(.5,1,u)
+   mix.exhale=smooth(0,.12,u)*(1-u*.8);mix.groan=.25*(1-u)
+   if(at>=span){go('idle');probeWait=pick(R.again);hide();return}
   }
-  ay=-A.depth+(HIDE+A.depth)*(1-lift)
-  arm.visible=foam.visible=true
-  arm.position.set(ax,ay,az);arm.rotation.y=atan2(nx,nz)
-  foam.position.set(ax,0,az)
-  foam.material.uniforms.strength.value=clamp(lift*1.6)*(p==='hold'?1:.8)
-  if((armWait-=dt)>0)return
-  armWait=1/A.hz
-  const t=s.elapsed
-  for(let i=0;i<bend.length;i++){
-   const f=i/(bend.length-1),r=A.rear[i]*rear+.1*f*sin(t*1.7-f*5)
-   bend[i]=r+(A.slam[i]-r)*slam
+  state.at=at
+  coil+=(wantCoil-coil)*(1-exp(-(wantCoil?6:9)*step));if(coil<.01&&!wantCoil)coil=0
+  D.coil=coil
+  if(coil>0&&p!=='grab'){D.cx=coilX;D.cz=coilZ;D.cr=G.loose}
+  D.curl+=(wantCurl-D.curl)*(1-exp(-4*dt))
+  C.advance(dt,touch)
+  if(hit&&(p==='lash'||p==='sweep')&&!struck){
+   struck=true
+   if(!(p==='sweep'?covered():inHide())){audio.impact(1);if(kill(s))return}
   }
-  arm.userData.bend(bend,(1-slam)*.9*sin(t*.8),floor)
+  pale+=(wantPale-pale)*(1-exp(-(wantPale?1.5:3)*dt));burst+=(wantBurst-burst)*(1-exp(-4*dt))
+  shedWater(dt)
+  main.skin.userData.draw(t,dt,tension,wetness);main.shade.userData.draw()
+  main.skin.visible=main.shade.visible=true
+  paint(s)
+ }
+ let handX=0,handZ=0
+ // The hand may not be led past the line it is allowed to cross.
+ const lx0=x=>shore.d>H.limit?handX:x,lz0=z=>shore.d>H.limit?handZ:z
+ function ready(){
+  kind=state.kind=choose()
+  if(kind==='lash'){predict(H.rear+.33)
+   // Never lay it further inland than it may kill.
+   const over=((lx-px(sd))*-sx+(lz-pz(sd))*-sz)-(H.limit-1);if(over>0){lx+=sx*over;lz+=sz*over}}
+  handX=C.x[C.n];handZ=C.z[C.n]
+  if(kind==='sweep')from=vx*-sz+vz*sx>0?-1:vx*-sz+vz*sx<0?1:from // meets a runner head on
+  aimLine();go('rear',H.rear)
+ }
+ function aimLine(){const dx=lx-D.rx,dz=lz-D.rz,l=hypot(dx,dz)||1;ldx=dx/l;ldz=dz/l}
+ // -- held. This is the one place the module moves the player: it sets
+ // ctx.player.x/z each frame, toward the sea, never through anything solid.
+ function free(x,z){
+  for(const [a,b,r] of ctx.blockers)if(hypot(x-a,z-b)<r+.24&&hypot(x-a,z-b)<hypot(player.x-a,player.z-b))return false
+  return true
+ }
+ function hold(s){
+  const dt=s.dt,speed=hypot(ownX,ownZ)/max(dt,1e-4),inland=-(ownX*shore.nx+ownZ*shore.nz)/max(dt,1e-4)
+  // Sprinting is Shift, or simply that speed: some ground is slower than it looks.
+  const sprint=speed>.8&&inland>speed*.5&&(shift||speed>5)
+  if(sprint)state.freed+=dt
+  slack+=((sprint?.45:0)+.55*clamp(state.freed/G.escape)-slack)*(1-exp(-7*dt))
+  const taut=smooth(0,G.settle,at)
+  // Give back most of the step they took, then pull.
+  const keep=1-(1-(sprint?G.run:G.walk))*taut
+  player.x=lastX+ownX*keep;player.z=lastZ+ownZ*keep
+  findShore()
+  const left=max(.35,G.time+G.settle-at)
+  let v=clamp(shore.d/left,G.slowest,G.fastest)*smooth(G.settle*.5,G.settle+.5,at)*(sprint?.3:1)
+  for(let i=0;i<7&&v>0;i++){
+   const a=(i+1>>1)*(i%2?1:-1)*.45,c=cos(a),q=sin(a),nx=shore.nx*c-shore.nz*q,nz=shore.nz*c+shore.nx*q
+   if(free(player.x+nx*v*dt,player.z+nz*v*dt)){player.x+=nx*v*dt;player.z+=nz*v*dt;break}
+  }
+  player.y=max(player.y,ground(player.x,player.z))
+  state.held=at;coilX=player.x;coilZ=player.z
+  // Two turns when tight, barely one when it is losing them.
+  D.cx=player.x;D.cz=player.z;D.cy=player.y-.25*slack;D.cr=G.tight+(G.loose-G.tight)*slack
+  const l=hypot(D.rx-player.x,D.rz-player.z)||1
+  aim(player.x+(D.rx-player.x)/l*D.cr,player.y+.5,player.z+(D.rz-player.z)/l*D.cr,30,1.6,.05,.25);D.wave=.2
+  berth(max(3.2,10-shore.d*.6),0,3,dt,-H.depth)
+  if(ground(player.x,player.z)<S.level||shore.d<.05){if(kill(s)){shared()?.release?.('sea',now);return true}}
+  if(state.freed>=G.escape||shore.d>H.limit||at>=G.longest){ctx.say('Loose. Keep going.');audio.crack(.5);sink()}
+  return false
+ }
+ function shedWater(dt){
+  let up=0;for(let i=6;i<=C.n;i++)if(C.y[i]>.3)up++
+  const wantWet=state.phase==='come'||state.phase==='nose'||up<4?1:.35
+  wetness+=(wantWet-wetness)*min(1,dt*(wantWet>wetness?6:.35))
+  shed+=dt*up*(1.2+9*max(0,wetness-.4))
+  while(shed>1){shed--;const i=6+floor(Math.random()*(C.n-6));if(C.y[i]>.4)drops.userData.add(C.x[i],C.y[i]-C.rad[i],C.z[i],0,-.4,0)}
+ }
+ function paint(s){
+  const P=su.pts.value,k=C.n/(P.length-1)
+  for(let i=0;i<P.length;i++){const j=Math.round(i*k);P[i].set(C.X[j],C.Y[j],C.Z[j],C.rad[j])}
+  bulkSpin+=s.dt*.11
+  su.strength.value=pale
+  const lx=D.rx-D.nx*(5+1.2*wander(s.elapsed*.5,seed)),lz=D.rz-D.nz*5
+  su.bulk.value.set(lx,lz,atan2(D.nx,-D.nz)+.35*sin(bulkSpin*3),pale)
+  su.burst.value.set(C.X[C.n],C.Z[C.n],burst)
+  const g=TUNE.surface.size/TUNE.surface.cells,mid=C.n>>1 // whole cells, so the swell does not crawl
+  surface.position.set(Math.round((C.X[mid]+D.rx)/2/g)*g,0,Math.round((C.Z[mid]+D.rz)/2/g)*g);surface.visible=pale>.005
+ }
+ function hide(){main.skin.visible=main.shade.visible=surface.visible=false;pale=burst=0}
+
+ // -- the other one. It never touches anybody. It only lets itself be seen.
+ let otherAge=-1,otherSide=1,ox=0,oz=0
+ function rouse(){
+  if(state.events<TUNE.second.from||otherAge>=0)return
+  const Q=other.D,far=pick(TUNE.second.beside)*(otherSide=Math.random()<.5?-1:1)
+  let x=px(sd+TUNE.second.offshore)-sz*far,z=pz(sd+TUNE.second.offshore)+sx*far
+  for(let i=0;i<8&&ground(x,z)>-.7;i++){x+=sx*1.5;z+=sz*1.5}
+  if(ground(x,z)>-.7)return
+  ox=x;oz=z;otherAge=0;state.second=true
+  Q.rx=x;Q.rz=z;Q.ry=-9;Q.nx=-sx;Q.nz=-sz;Q.tx=x-sx;Q.ty=-3;Q.tz=z-sz;Q.power=1;Q.lag=.4;Q.lay=0;Q.wave=1;Q.rate=2.4;Q.ease=3
+  other.c.reset()
+ }
+ function display(s){
+  if(otherAge<0)return
+  const dt=s.dt,t=s.elapsed,Q=other.D,held=state.phase==='grab'
+  otherAge=held||otherAge<3?min(otherAge+dt,3.5):otherAge+dt
+  const up=smooth(0,1.4,otherAge)*(1-smooth(4,7.5,otherAge))
+  let nx=player.x-ox,nz=player.z-oz;const l=hypot(nx,nz)||1;nx/=l;nz/=l
+  Q.nx=nx;Q.nz=nz;Q.ry=-9+6.6*up
+  const a=wander(t*1.4,3),b=wander(t*1.2,8)
+  Q.tx=ox+nx*3+nz*2.6*a;Q.tz=oz+nz*3-nx*2.6*a;Q.ty=-4+up*(9.5+1.6*b);Q.curl=.5+1.3*b
+  other.c.advance(dt);other.skin.userData.draw(t+40,dt,.6,1)
+  other.skin.visible=true
+  if(otherAge>7.5){otherAge=-1;state.second=other.skin.visible=false}
  }
 
  // -- birds
@@ -581,10 +1250,12 @@ export function create(ctx){
  }
 
  function reset(s){
-  state.attention=0;state.reach=0;state.wet=false;state.phase='idle';state.safeAt=s.elapsed+A.grace
-  w.vis=w.move=0;w.placed=false;wake.visible=tide.visible=arm.visible=foam.visible=false
-  at=shoreWait=tideWait=armWait=0;sd=99;ay=HIDE
-  findShore();regroup()
+  shared()?.release?.('sea',s.elapsed)
+  state.attention=0;state.reach=0;state.wet=false;state.phase='idle';state.safeAt=s.elapsed+H.grace;state.events=0
+  w.vis=w.move=0;w.placed=false;wake.visible=tide.visible=other.skin.visible=other.shade.visible=drops.visible=false;hide()
+  shoreWait=tideWait=0;sd=99;otherAge=-1;state.second=false;coil=slack=0;probeWait=2
+  lastX=player.x;lastZ=player.z;vx=vz=0;trail.x.fill(player.x);trail.z.fill(player.z)
+  audio.cut();findShore();regroup()
  }
  function water(u){
   // The sea is animated from the frame clock, not from elapsed.
@@ -593,21 +1264,28 @@ export function create(ctx){
  }
 
  let take=null
- return {state,update(s){
+ return {state,audio,update(s){
   if(s.take!==take){take=s.take;reset(s)}
   if(s.dead>0){audio.update(true);return}
+  watch(s)
   if((shoreWait-=s.dt)<=0){shoreWait=S.every;findShore()}
   easeShore(s.dt)
-  if(state.phase==='idle')attend(s)
+  if(quietPhase())attend(s)
   flood(s)
-  reachOut(s)
+  hunt(s)
+  if(state.phase!=='grab')slack+=(0-slack)*min(1,s.dt*3)
+  display(s)
+  drops.userData.update(s.dt,ground)
   swim(s)
   fly(s)
-  water(wu);water(foam.material.uniforms)
+  water(wu);water(su)
+  lastX=player.x;lastZ=player.z
   const a=state.attention
   if(ctx.shared&&a>N.threatFrom)ctx.shared.threat=max(ctx.shared.threat||0,a*N.threat)
-  const p=state.phase,warn=p==='rear'?at/A.warn:p==='fall'?1:-1
-  audio.update(s.muted||s.dead>0,s.top?0:smooth(30,2,sd),state.reach/E.reach,a,
-   cos(s.yaw)*sx-sin(s.yaw)*sz,warn,flock.flap,s.elapsed)
+  const l=hypot(D.rx-player.x,D.rz-player.z)||1,rx=cos(s.yaw),rz=-sin(s.yaw)
+  mix.near=s.top?0:smooth(30,2,sd);mix.tide=state.reach/E.reach;mix.attention=a;mix.flap=flock.flap
+  mix.side=rx*sx+rz*sz;mix.body=state.phase==='idle'?0:(rx*(C.X[C.n>>1]-player.x)+rz*(C.Z[C.n>>1]-player.z))/l;mix.tense=clamp(tension)
+  if(state.phase==='idle')mix.groan=mix.creak=mix.slither=mix.grip=mix.heart=mix.exhale=0
+  audio.update(s.muted||s.dead>0,s.elapsed,s.dt)
  }}
 }
