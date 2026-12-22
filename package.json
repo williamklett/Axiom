@@ -4,7 +4,8 @@
     "three": "^0.160.1"
   },
   "scripts": {
-    "build": "esbuild island.js --bundle --minify --loader:.png=dataurl --loader:.webp=dataurl --outfile=island.bundle.js",
-    "test": "node --test laws.test.mjs"
+    "build": "esbuild island.js --bundle --minify --loader:.png=dataurl --loader:.webp=dataurl --outfile=island.bundle.js && npm run stack",
+    "stack": "esbuild stack/main.js --bundle --minify --loader:.webp=dataurl --outfile=apartments.bundle.js",
+    "test": "node --test laws.test.mjs stack/walk.test.mjs"
   }
 }

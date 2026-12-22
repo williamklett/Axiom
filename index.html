@@ -20,7 +20,7 @@ button{padding:12px 0;border-bottom:1px solid #eee9;letter-spacing:.2em}
 button:focus{outline:none}
 button:focus-visible,summary:focus-visible,select:focus-visible{outline:1px solid #fff4;outline-offset:5px}
 dialog p{margin:10px 0 16px}
-dialog nav{display:flex;align-items:baseline;gap:26px}
+dialog nav{display:flex;flex-wrap:wrap;align-items:baseline;gap:26px}
 dialog a{margin:0;text-underline-offset:5px;text-decoration:none}
 dialog section{margin-top:22px;display:flex;align-items:baseline;flex-wrap:wrap;gap:12px 25px;color:#cdd7d1}
 summary,label{cursor:pointer}input{vertical-align:middle;accent-color:#d9b0a7}
@@ -43,5 +43,5 @@ a{color:#eee}
 <div id="film"></div><div id="loss"></div><div id="cut"></div><header></header><aside></aside><footer></footer><div id="aim"></div><div id="prompt"></div>
 <dialog><small>FIELD RECORDING &nbsp; / &nbsp; 01 &nbsp; LOW WATER</small><h1>AXIOM</h1>
 <p>Restore the beacon. Two relays have gone silent.<br>Carry a signal across the seams. Watch what survives.</p>
-<nav><button>ENTER ISLAND ↗</button> <a href="#burn">The Burn ↗</a></nav><section><details><summary>Controls</summary><p>WASD walk · Mouse or arrows look · Shift run · Space jump<br>F pulse · Q throw probe · E interact · R clear signal<br>L torch · M sound · H hide UI · Tab recordings · Esc pause</p></details><label>Score &nbsp;<select id="music"><option value="halation.wav">Halation</option><option value="underpass.wav">Underpass</option><option value="afterimage.wav">Afterimage</option><option value="undertow.wav">Undertow</option></select></label><label><input type="checkbox" id="flashes"> Light flashes</label></section></dialog>
+<nav><button>ENTER ISLAND ↗</button> <a href="#burn">The Burn ↗</a> <a href="apartments.html">The Stack ↗</a></nav><section><details><summary>Controls</summary><p>WASD walk · Mouse or arrows look · Shift run · Space jump<br>F pulse · Q throw probe · E interact · R clear signal<br>L torch · M sound · H hide UI · Tab recordings · Esc pause</p></details><label>Score &nbsp;<select id="music"><option value="halation.wav">Halation</option><option value="underpass.wav">Underpass</option><option value="afterimage.wav">Afterimage</option><option value="undertow.wav">Undertow</option></select></label><label><input type="checkbox" id="flashes"> Light flashes</label></section></dialog>
 <script src="island.bundle.js"></script></html>
