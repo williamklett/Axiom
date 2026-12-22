@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Axiom — The Sounding</title>
+<link rel="stylesheet" href="style.css">
+<main>
+  <div id="world">
+    <img class="active" src="scenes/shore-tape.png" alt="A lighthouse beyond the surf">
+    <img src="scenes/door-tape.png" alt="Sea fans growing around a rusted iron door">
+    <img src="scenes/lens-tape.png" alt="A Fresnel lens under intertwined stairs">
+    <img src="scenes/visitor-tape.png" alt="Something surfaces beside the lens">
+  </div>
+  <header><span>A X I O M</span><button id="sound">Sound off</button></header>
+  <button id="target" aria-label="Approach lighthouse"></button>
+  <footer>
+    <section aria-live="polite">
+      <small id="place"></small>
+      <p id="line"></p>
+      <div id="signal"></div>
+    </section>
+    <nav>
+      <button id="back"><kbd>S</kbd> Return</button>
+      <button id="pulse"><kbd>F</kbd> Pulse</button>
+      <button id="go"></button>
+    </nav>
+  </footer>
+</main>
+<script src="game.js"></script>
+</html>

@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Axiom • Low Water</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101415;color:#f6f3de;font:13px/1.55 monospace;text-shadow:0 1px 4px black;overflow:hidden}
+canvas,#film{position:fixed;inset:0;width:100%;height:100%}
+#film{background:radial-gradient(ellipse,#0000 35%,#02050842 76%,#000a),repeating-linear-gradient(0deg,#0001 0 1px,transparent 1px 4px);pointer-events:none}
+aside,footer,header,#prompt,#aim{position:fixed;pointer-events:none}
+header{left:3vw;top:4vh;letter-spacing:.15em}
+aside{right:3vw;top:4vh;text-align:right;white-space:pre-line}
+footer{left:3vw;bottom:4vh;white-space:pre-line}
+#aim{left:50%;top:50%;width:4px;height:4px;border-radius:50%;background:#fff9}
+#prompt{bottom:16%;width:100%;text-align:center}
+dialog{margin:0;position:fixed;top:auto;bottom:8%;left:5%;background:none;border:none;color:inherit;max-width:90vw;padding:0;outline:none}
+dialog::backdrop{background:linear-gradient(15deg,#020505ed,transparent 70%)}
+h1{font:normal clamp(38px,6vw,84px) Arial;letter-spacing:.32em;margin:10px 0}
+button{margin-top:12px;color:inherit;font:inherit;border:1px solid #fff8;background:#060b0a55;cursor:pointer;padding:11px 22px;letter-spacing:.14em}
+button:hover{background:#fff2}small{color:#c3d3c9;letter-spacing:.18em}
+body:has(dialog[open]) :is(header,footer,aside,#aim,#prompt){display:none}
+</style>
+<div id="film"></div><header></header><aside></aside><footer></footer><div id="aim"></div><div id="prompt"></div>
+<dialog><small>FIELD RECORDING &nbsp; / &nbsp; 01 &nbsp; LOW WATER</small><h1>AXIOM</h1>
+<p>Restore the beacon. Two relays have gone silent.<br>Carry a signal across the seams. Watch what survives.</p>
+<p>WASD walk · Mouse or arrows look · Shift run · Space jump<br>F pulse · Q throw probe · E interact · R clear signal<br>L torch · M sound · Tab field notes · Esc pause</p>
+<button>ENTER ISLAND ↗</button></dialog>
+<script src="island.bundle.js"></script></html>
