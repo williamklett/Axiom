@@ -17,10 +17,19 @@ h1{font:normal clamp(38px,6vw,84px) Arial;letter-spacing:.32em;margin:10px 0}
 button{margin-top:12px;color:inherit;font:inherit;border:1px solid #fff8;background:#060b0a55;cursor:pointer;padding:11px 22px;letter-spacing:.14em}
 button:hover{background:#fff2}small{color:#c3d3c9;letter-spacing:.18em}
 body:has(dialog[open]) :is(header,footer,aside,#aim,#prompt){display:none}
+#loss{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse,#0004,#000 72%),repeating-linear-gradient(0deg,#838585 0 1px,#111 1px 3px);opacity:0}
+a{color:#eee;margin-left:22px;text-underline-offset:5px}
+#cut{position:fixed;inset:0;background-size:cover;background-position:center;pointer-events:none}
+#cut.lens{background-image:url(scenes/lens-tape.png)}
+#cut.visitor{background-image:url(scenes/visitor-night.png)}
+#cut.water{background-image:linear-gradient(#00131455,#000),url(scenes/visitor-tape.png)}
+#cut.rewind{backdrop-filter:grayscale(.8) contrast(1.35);background:repeating-linear-gradient(#0000 0 3px,#0003 3px 5px)}
+#cut.ash{background:repeating-linear-gradient(0deg,#111 0 1px,#222 1px 3px,#060606 3px 7px)}
+#prompt{white-space:pre-line}
 </style>
-<div id="film"></div><header></header><aside></aside><footer></footer><div id="aim"></div><div id="prompt"></div>
+<div id="film"></div><div id="loss"></div><div id="cut"></div><header></header><aside></aside><footer></footer><div id="aim"></div><div id="prompt"></div>
 <dialog><small>FIELD RECORDING &nbsp; / &nbsp; 01 &nbsp; LOW WATER</small><h1>AXIOM</h1>
 <p>Restore the beacon. Two relays have gone silent.<br>Carry a signal across the seams. Watch what survives.</p>
-<p>WASD walk · Mouse or arrows look · Shift run · Space jump<br>F pulse · Q throw probe · E interact · R clear signal<br>L torch · M sound · Tab field notes · Esc pause</p>
-<button>ENTER ISLAND ↗</button></dialog>
+<p>WASD walk · Mouse or arrows look · Shift run · Space jump<br>F pulse · Q throw probe · E interact · R clear signal<br>L torch · M sound · Tab recordings · Esc pause</p>
+<button>ENTER ISLAND ↗</button> <a href="#burn">The Burn ↗</a></dialog>
 <script src="island.bundle.js"></script></html>

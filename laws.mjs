@@ -23,3 +23,11 @@ export const borders=regions.map((_,i)=>regions.map((_,j)=>{
  const {score,map}=closest(Math.min(i,j),Math.max(i,j))
  return {score,map:i<=j?map:map.map((_,k)=>map.indexOf(k))}
 }))
+
+// Exposure is integrated in seconds. A transplanted law only works while
+// its own criterion holds, so carrying both laws never grants immunity.
+export function exposure(area,speed,carried,previous,dt){
+ const moving=speed>1
+ const safe=!area || (area===1 ? moving || carried===2 : !moving || carried===1)
+ return Math.max(0,previous+dt*(safe?-2:1))
+}

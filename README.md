@@ -1,3 +1,14 @@
+# AXIOM  /  Low Water
+
+Download the [game files](https://github.com/williamklett/Axiom/archive/refs/heads/main.zip), extract the folder and open **index.html** in desktop Chrome. Keep the audio and scenes alongside it. The bundled game works offline.
+
+- **Low Water** · Restore two relays and the lighthouse. Try sending a probe across a seam. Tab reviews your recordings.
+- **The Burn** · Choose the second recording on the title screen. Follow the red seam and listen for the swell. L controls the flashlight, E interacts and J opens or seals the jar.
+
+Use WASD to walk, Shift to run, Space to jump, mouse or arrow keys to look, M for audio and Escape to pause. Reload to start over. Progress lasts for the current session.
+
+For development, run `npm ci`, `npm test` and `npm run build`. Commit the rebuilt bundle with source changes so the download stays playable.
+
 # AXIOM  /  Visual mood board
 
 A first-person browser game about crossing into places where the rules of reality change.

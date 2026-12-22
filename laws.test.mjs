@@ -19,3 +19,29 @@ test('two pulses behave differently in each region',()=>{
  assert.equal(borders[shore][tower].map[2],3)
  assert.equal(regions[fen].op(borders[shore][fen].map[2],1),3)
 })
+import {exposure} from './laws.mjs'
+test('opposite selection pressures and borrowed laws',()=>{
+ for(const [area,speed,tool] of [[1,0,2],[2,4,1]]){
+  assert.equal(exposure(area,speed,0,0,4),4)
+  assert.equal(exposure(area,speed,tool,3,2),0)
+  assert.equal(exposure(area,4-speed,0,2,1),0)
+ }
+ assert.equal(exposure(0,0,0,3,2),0)
+})
+import {tick} from './burn.mjs'
+test('Burn takes debris before the dark player and the lanterns before the lit player',()=>{
+ for(const light of [false,true]){
+  const s={seen:0,items:[0,0,2,2,2,2,4].map((brightness,id)=>({id,brightness,visible:true}))}
+  const step=beatNow=>tick(s,.02,{foreign:true,light,beatNow})
+  step(0)
+  assert.equal(step(16),0);assert.equal(step(32),1)
+  if(light)for(let i=2;i<=5;i++)assert.equal(step(16*(i+1)),i)
+  assert.equal(step(light?112:48),'ash')
+ }
+})
+test('the door requires a brief pulse of light during selection',()=>{
+ for(const [lit,seconds,outcome] of [[false,0,'ash'],[true,3,'taken'],[true,1.8,'door']]){
+  const s={seen:0,open:true,next:16}
+  assert.equal(tick(s,seconds,{light:lit,water:true,nearDoor:true,beatNow:16}),outcome)
+ }
+})
