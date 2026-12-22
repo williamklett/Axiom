@@ -14,7 +14,8 @@ export const TUNE={
  bathers:{enter:22,leave:25,visit:95,rest:70,arc:14,notice:1,warn:1,last:3.2,kill:6,recover:2,
   every:.9,pace:.64,touch:1.7,gaze:12,close:1.6,wake:.7},
  usher:{first:75,gap:24,minGap:8,warn:3.3,touch:1.1,step:1.5,turnFrom:5,turnSin:.42,shrink:.85,
-  lost:.45,miss:2.6,idle:1,walk:1.6,accel:1.1,rush:5.5,keep:1.3,life:45,rest:55,erased:100}
+  lost:.45,miss:2.6,idle:1,walk:1.6,accel:1.1,rush:5.5,keep:1.3,
+  patience:3,hunt:2.5,huntTime:14,life:45,rest:55,erased:100}
 }
 
 const clamp=(x,a=0,b=1)=>max(a,min(x,b))
@@ -259,13 +260,13 @@ export function create(ctx){
     body.rotation.x+=((fast?.38:0)-body.rotation.x)*ease(8,dt)
     if(mode==='ash'){ // it bursts; nothing is left standing
      const t=1-timer/W.burst,r=1-(1-t)**3
-     steamMat.color.setHex(0x3a3733);steamMat.opacity=.8*(1-t)
+     steamMat.color.setHex(0x14120f);steamMat.opacity=1-t*t;steamMat.size=.75
      for(let i=0;i<N;i++){
       const a=i*2.399,h=(i%9)/8
       puff[i*3]=cos(a)*r*(.6+2.2*(i%4)/3);puff[i*3+1]=max(.05,.5+1.3*h+r*(1.6*h-.2)-1.1*t*t);puff[i*3+2]=sin(a)*r*(.6+2.2*(i%4)/3)
      }
     }else{
-     steamMat.color.setHex(0xc9d2d0);steamMat.opacity=(fast?.45:.26*energy)*clamp((40-near)/20)
+     steamMat.color.setHex(0xc9d2d0);steamMat.size=.42;steamMat.opacity=(fast?.45:.26*energy)*clamp((40-near)/20)
      for(let i=0;i<N;i++){
       const t=(s.elapsed*.55+i*.381966)%1,a=i*i*2.4+t*1.3,r=.06+(.25+.35*(i%5)/4)*t
       puff[i*3]=cos(a)*r;puff[i*3+1]=1.6+1.5*t;puff[i*3+2]=sin(a)*r
@@ -431,7 +432,8 @@ export function create(ctx){
  // and it counts your steps aloud. From the fifth knock, turn sharply: its
  // place was certain, yours was not, so it is erased. The seventh step is its.
  // Turn too early and it is already on the new path, nearer. Stop, and it comes
- // to you, slowly and then not slowly.
+ // to you, slowly and then not slowly. Dodge early three times and it stops
+ // waiting: it hunts, faster than you, and only the late turn still works.
  //
  // MESH (restyle here). Must return root (origin at the feet, front +Z, about
  // 2.6 tall) and arm, a group at the shoulder whose arm points along +X.
@@ -456,7 +458,7 @@ export function create(ctx){
  }
  const usher=(()=>{
   const {root,arm}=buildUsher()
-  let on=false,x=0,z=0,warn=0,steps=0,rise=0,off=0,idle=0,pace=0,life=0,rest=U.first,steady=0,fade=0,said=0
+  let on=false,x=0,z=0,warn=0,steps=0,rise=0,off=0,idle=0,pace=0,turns=0,hunt=0,life=0,rest=U.first,steady=0,fade=0,said=0
   const gapNow=()=>U.touch+v*(U.warn-warn)
   function place(gap,known=0){
    const ux=vx/v,uz=vz/v
@@ -479,7 +481,7 @@ export function create(ctx){
      root.visible=fade>0;set('sub',0)
      rest-=dt;steady=moving&&!blocked?steady+dt:0
      if(rest<=0&&steady>1.2&&armed){
-      if(place(U.gap)){on=true;life=U.life;fade=1;said=0}else steady=.4
+      if(place(U.gap)){on=true;life=U.life;fade=1;said=turns=hunt=0}else steady=.4
      }
      return
     }
@@ -490,27 +492,31 @@ export function create(ctx){
     const dot=moving?(vx*dx+vz*dz)/(v*d):0,sine=moving?abs(vx*dz-vz*dx)/(v*d):0
     const coming=moving&&dot>0&&sine*d<max(1.2,d*.12)
     idle=moving?0:idle+dt
-    const walking=idle>U.idle
+    const walking=hunt>0||idle>U.idle
 
     // Escape: it was certain of you, and you turned.
-    if(moving&&warn>1&&steps>=U.turnFrom&&d>U.touch&&(dot<0||sine>U.turnSin)){
+    if(moving&&warn>1&&steps>=U.turnFrom&&d>U.touch&&((dot<0&&!hunt)||sine>U.turnSin)){
      knock(44,.5,0);ctx.say('It was certain of me. I turned.');return leave(U.erased)
     }
     if(coming||walking)warn+=dt
     // Give the player their full warning: a runner sees it recede.
-    if(coming&&warn<U.warn&&d<gapNow()){
+    if(!hunt&&coming&&warn<U.warn&&d<gapNow()){
      const g=gapNow(),nx=player.x+dx/d*g,nz=player.z+dz/d*g
      if(dry(nx,nz)){x=nx;z=nz;d=g}
     }
-    pace=walking?min(U.rush,U.walk+U.accel*(idle-U.idle)):0
-    if(walking&&d>.9){const k=pace*dt/d;x-=dx*k;z-=dz*k;d-=pace*dt}
+    if(hunt&&(hunt+=dt)>U.huntTime)return leave(U.rest)
+    pace=hunt?v+U.hunt:walking?min(U.rush,U.walk+U.accel*(idle-U.idle)):0
+    if(walking&&d>(warn<U.warn?2.4:.9)){const k=pace*dt/d;x-=dx*k;z-=dz*k;d-=pace*dt}
     // Turned early, or walked off: it is already down the new path, closer.
-    off=moving&&(dot<=0||sine*d>U.miss)?off+dt:0
+    off=!hunt&&moving&&(dot<=0||sine*d>U.miss)?off+dt:0
     // It remembers the warning already given, so each early turn leaves less time.
     if(off>U.lost){
      const known=min(warn*.6,U.keep)
      if(!place(max(U.minGap,min(d*U.shrink,U.touch+v*(U.warn-known))),known))return leave(12)
-     said=max(said,1);knock(70,.45,0);ctx.say('It is already where I turned. Nearer.');return
+     knock(70,.45,0)
+     if(++turns>=U.patience){hunt=.01;warn=0;said=2;ctx.say('It is tired of waiting. It is coming. Turn on the last knock.')}
+     else{said=max(said,1);ctx.say('It is already where I turned. Nearer.')}
+     return
     }
 
     aim(x,ground(x,z)+2.2,z)
