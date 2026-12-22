@@ -5,10 +5,11 @@
 //   THE USHER    stands where you are certain to go. Turn aside at the last moment.
 const {sin,cos,hypot,atan2,PI,max,min,abs,exp,floor,random}=Math
 
-// Everything worth tuning. Seconds, metres, metres per second.
+// Everything worth tuning. Seconds, metres, metres per second. Speeds are written
+// for a 3.9 m/s walk and a 7 m/s sprint; create() scales them to the real walker.
 export const TUNE={
  grace:45,
- waver:{wake:60,wakeNear:28,slow:2.5,fast:3.3,stand:2.4,near:5.5,ash:5,cool:.7,minSpawn:28,chase:35,tire:25,back:80,
+ waver:{wake:60,wakeNear:28,slow:2.5,fast:3.3,follow:.5,stand:2.4,near:5.5,ash:5,cool:.7,minSpawn:28,chase:35,tire:25,back:80,
   reach:12,wind:1.6,accel:5,charge:9,grab:1.5,warning:3,chargeTime:7,     // dark: wind-up, then the charge
   beamRange:14,hold:3,holdStep:.5,holdMax:4.5,point:1.1,lunge:.4,burst:1.6}, // light: stopped, then finished
  bathers:{enter:22,leave:25,visit:95,rest:70,arc:14,notice:1,warn:1,last:3.2,kill:6,recover:2,
@@ -23,7 +24,10 @@ const ease=(k,dt)=>1-exp(-k*dt)
 
 export function create(ctx){
  const {T,scene,cam,ground,player,torch,blockers,burnMode}=ctx
- const W=TUNE.waver,B=TUNE.bathers,U=TUNE.usher
+ const k=ctx.speeds?.k??1,stroll=(ctx.speeds?.walk??3.9)/3.9 // how much slower the player sprints, and walks
+ const scaled=(o,...names)=>{o={...o};for(const n of names)o[n]*=k;return o}
+ const W=scaled({...TUNE.waver,start:3},'slow','fast','start','accel','charge'),B=TUNE.bathers
+ const U=scaled(TUNE.usher,'walk','accel','rush','hunt')
  const add=(parent,geo,mat,x=0,y=0,z=0)=>{const m=new T.Mesh(geo,mat);m.position.set(x,y,z);parent.add(m);return m}
  let take=-1,clock=0,armed=false          // armed: this frame may hurt the player
  let px=player.x,pz=player.z,vx=0,vz=0,v=0 // measured motion, smoothed
@@ -613,14 +617,14 @@ export function create(ctx){
   const look=buildWaver(),{root}=look
   const spots=[[28,-2],[24,-8],[30,8],[27,20],[-10,-2],[25,-18],[-4,43],[8,8],[-30,18],[40,24],[-26,-20],[12,50],[-18,38]]
   // wave -> wind -> charge -> (wave), or in the beam: -> point -> lunge -> ash -> gone
-  let mode='gone',x=0,z=0,held=0,heat=0,timer=0,tell=0,phase=0,lastBeat=0,erased=0,said=0,hush=0,chased=0,woke=false,near=99
+  let mode='gone',x=0,z=0,held=0,heat=0,timer=0,tell=0,phase=0,lastBeat=0,erased=0,said=0,hush=0,chased=0,woke=false,near=99,heard=0,toBell=0
   function place(hidden){
    // Prefer a spot with a clear view; mid-take, never appear on screen.
    for(let pass=0;pass<2;pass++)for(let i=0;i<spots.length;i++){
     const [a,b]=spots[hidden?(i*3+erased)%spots.length:i]
     if(!dry(a,b)||hypot(a-player.x,b-player.z)<W.minSpawn)continue
     if(aim(a,ground(a,b)+1.5,b).seen===hidden&&(hidden||!pass)||(!pass&&!hidden&&!open(a,b)))continue
-    x=a;z=b;mode='wave';held=heat=said=chased=tell=0;woke=false;return true
+    x=a;z=b;mode='wave';held=heat=said=chased=tell=heard=0;woke=false;return true
    }
    return false
   }
@@ -665,10 +669,10 @@ export function create(ctx){
      if(woke&&(chased+=dt)>W.chase+W.tire)chased=0
      if(woke&&chased<W.chase&&!lit&&!quiet&&near>W.stand){
       const top=W.slow+(W.fast-W.slow)*clamp((clock-W.wake)/90)
-      going=go(v>1?min(top,v*.85):top,dt) // at a jog, walking away always works
+      going=go(v>stroll?min(top,v*W.follow):top,dt) // walking away works, if you go at the first warning
      }
      // Dark, and close enough: it comes for you.
-     if(armed&&!quiet&&!torch.visible&&near<W.reach){
+     if(armed&&!quiet&&!hid&&!torch.visible&&near<W.reach){
       mode='wind';tell=heat=0;ctx.say('It has stopped waving. LIGHT. PUT THE LIGHT ON IT.')
      }
      // Torch on but elsewhere: standing near it still burns.
@@ -686,7 +690,7 @@ export function create(ctx){
       if(mode==='wind'){roar=tell<.35?0:.25+.4*clamp(tell/W.wind);if(tell>=W.wind)mode='charge'}
       else{
        roar=.8;energy=2
-       const speed=min(W.charge,3+W.accel*(tell-W.wind))
+       const speed=min(W.charge,W.start+W.accel*(tell-W.wind))
        if(near>W.grab*.85)going=go(speed,dt)
        // Contact kills, but never sooner than the full warning.
        if(near<W.grab&&tell>=W.warning&&armed){calm();ctx.kill('It takes whatever is dark. The torch would have stopped it.');return}
@@ -705,6 +709,11 @@ export function create(ctx){
     phase+=dt*energy
     const fast=mode==='charge'||mode==='lunge'
     root.position.set(x,ground(x,z),z);root.rotation.y=atan2(player.x-x,player.z-z)
+    // A bell turns it round while it sounds. Once it is coming for you, nothing does.
+    const bell=ctx.shared?.bell,rung=bell&&s.elapsed<bell.until&&mode==='wave'&&hypot(bell.x-x,bell.z-z)>1
+    if(rung)toBell=atan2(bell.x-x,bell.z-z)
+    heard=mode==='wave'?clamp(heard+(rung?dt:-dt)*1.4):0
+    if(heard){const turn=toBell-root.rotation.y;root.rotation.y+=atan2(sin(turn),cos(turn))*heard*heard*(3-2*heard)}
     animateWaver(look,s,mode,phase,energy,near,timer,held,going)
     // Wet cloth slapping; then none, which is the warning; then heavy feet.
     const beat=floor(phase*(fast?2.2:near<14?5.2:1.8))
@@ -1197,7 +1206,7 @@ export function create(ctx){
    hide(){on=false;fade=0;root.visible=false},
    get on(){return on},get x(){return x},get z(){return z},get warn(){return warn},get steps(){return steps},
    update(s,blocked){
-    const dt=s.dt,moving=v>.6
+    const dt=s.dt,moving=v>.6*stroll
     if(!on){
      // Leaving: it folds down into its own hem.
      if(fade>0){fade=max(0,fade-dt*1.4);animateUsher(look,s,fade,0,false,0,root.rotation.y,x,z)}

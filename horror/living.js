@@ -450,6 +450,7 @@ export function create(ctx){
  // ============================================================ 3. PITS
  // The terrain cannot be cut, so each hole is a flat disc whose shader follows the
  // eye's ray down a real cylinder: true parallax, lit by the torch, black where light gives out.
+ const turns=[0,.9,-.9,1.7,-1.7,0]
  const pits=(()=>{
   const C=TUNE.pits,list=[],N=48,open=[]
   const fits=(x,z,r)=>room(x,z,r+.8,.95)&&path(x,z)>r+C.line&&hypot(x-spawn.x,z-spawn.z)>C.spawn+r&&
@@ -471,18 +472,23 @@ export function create(ctx){
   // The modules created after this one look for clear ground in ctx.blockers. Hold the mouths there
   // until the first frame, so nobody stands a prop over a hole; after that a pit blocks nothing.
   const holds=list.map(p=>[p.x,p.z,p.r+1])
-  // The crater gets its own: the largest, on the floor of the Bowl, as near the middle as things allow.
+  // The crater gets its own: the largest, on the floor of the Bowl, where the floor is flattest.
   {
-   const B=C.bowl,wide=(x,z)=>{let lo=99,hi=-99;for(let i=0;i<12;i++){const y=land(x+B.r*1.3*cos(i*PI/6),z+B.r*1.3*sin(i*PI/6));lo=min(lo,y);hi=max(hi,y)}return hi-lo<1.3&&lo>.35}
+   const B=C.bowl,wide=(x,z)=>{let lo=99,hi=-99;for(let i=0;i<12;i++){const y=land(x+B.r*1.3*cos(i*PI/6),z+B.r*1.3*sin(i*PI/6));lo=min(lo,y);hi=max(hi,y)}return lo>.3?hi-lo:9}
    const stone=(x,z)=>{for(let a=-B.r;a<=B.r;a+=.5)for(let b=-B.r;b<=B.r;b+=.5)if(stony.has(cell(x+a,z+b)))return true;return false}
+   let best=null,flat=1.9
    for(let i=0;i<600;i++){
     const a=i*2.39996,d=B.within*sqrt(i/600),x=B.x+d*cos(a),z=B.z+d*sin(a)
-    if(solid(x,z,B.r+.7)||stone(x,z)||!wide(x,z)||list.some(p=>hypot(x-p.x,z-p.z)<8)||(sites.PLACES??[]).some(p=>hypot(x-p.x,z-p.z)<B.r+p.r)||
+    if(solid(x,z,B.r+.7)||stone(x,z)||list.some(p=>hypot(x-p.x,z-p.z)<8)||(sites.PLACES??[]).some(p=>hypot(x-p.x,z-p.z)<B.r+p.r)||
      (ctx.shared?.hides||[]).some(h=>hypot(x-h.x,z-h.z)<B.r+h.r))continue
-    list.push({x,z,r:B.r,bowl:true});break
+    const w=wide(x,z);if(w<flat){flat=w;best={x,z,r:B.r,bowl:true}}
    }
+   if(best)list.push(best)
   }
-  for(const p of list){p.y=land(p.x,p.z);p.R=p.r*1.11}
+  for(const p of list){
+   p.y=land(p.x,p.z);p.R=p.r*1.11
+   const k=p.R;p.tilt=[(land(p.x+k,p.z)-land(p.x-k,p.z))/2/k,(land(p.x,p.z+k)-land(p.x,p.z-k))/2/k]  // slope the mouth lies on
+  }
   const bowl=list.find(p=>p.bowl)
   // Where each one lets you out: beside its mouth, on dry open ground.
   for(const p of list){
@@ -502,20 +508,28 @@ export function create(ctx){
    }
    if(hit)a.needsUpdate=true
   }
-  for(const g of [sedge,scrub])if(g){
-   const a=g.instanceMatrix.array;let hit=false
-   for(let i=0;i<a.length;i+=16)for(const p of list)if(hypot(a[i+12]-p.x,a[i+14]-p.z)<p.r+.45&&a[i+13]<p.y+.5){a.fill(0,i,i+11);hit=true}
-   if(hit)g.instanceMatrix.needsUpdate=true
+  // The same for anything instanced (grass, ferns, weed, litter), whichever module planted it: once now, once on the first frame.
+  const weeded=new Set()
+  function weed(){
+   scene.traverse(g=>{
+    if(!g.isInstancedMesh||g.material.transparent||weeded.has(g)||g.parent!==scene)return    // transparent: fog banks, decals
+    weeded.add(g);const a=g.instanceMatrix.array;let hit=false
+    for(let i=0;i<g.count*16;i+=16)for(const p of list){
+     if(hypot(a[i+12]-p.x,a[i+14]-p.z)<p.r+.45&&abs(a[i+13]-land(a[i+12],a[i+14]))<.6){a.fill(0,i,i+11);hit=true}
+    }
+    if(hit)g.instanceMatrix.needsUpdate=true
+   })
   }
+  weed()
   // The mouth.
   const blank=()=>{const t=new T.DataTexture(new Uint8Array([140,128,112,255]),1,1);t.needsUpdate=true;return t}
   const L={uTorch:{value:V()},uAim:{value:V(0,0,-1)},uBeam:{value:new T.Color()},uCone:{value:new T.Vector4()},
    uAmb:{value:new T.Color()},uSun:{value:V(0,1,0)},uSunC:{value:new T.Color()},uHaze:{value:scene.fog?.color||new T.Color(0)},uFog:{value:0},
    uTex:{value:rock.map||blank()},uEyeA:{value:V()},uEyeB:{value:V()},uEye:{value:0}}
   const shaftMat=o=>new T.ShaderMaterial({...o,uniforms:{...L,uSolo:{value:new T.Vector4()}},
-   vertexShader:`attribute vec4 aPit;uniform vec4 uSolo;varying vec4 pit;varying vec3 P;
-   void main(){pit=uSolo.z>0.?uSolo:aPit;P=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);}`,
-   fragmentShader:`varying vec4 pit;varying vec3 P;
+   vertexShader:`attribute vec4 aPit;attribute vec2 aTilt;uniform vec4 uSolo;varying vec4 pit;varying vec2 tilt;varying vec3 P;
+   void main(){bool solo=uSolo.z>0.;pit=solo?uSolo:aPit;tilt=solo?vec2(0.):aTilt;P=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(P,1.);}`,
+   fragmentShader:`varying vec4 pit;varying vec2 tilt;varying vec3 P;
    uniform vec3 uTorch,uAim,uBeam,uAmb,uSun,uSunC,uHaze;uniform vec3 uEyeA,uEyeB;uniform vec4 uCone;uniform float uFog,uEye;uniform sampler2D uTex;
    float h3(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
    float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
@@ -529,8 +543,9 @@ export function create(ctx){
     vec2 o=P.xz-pit.xy;float a=max(dot(d.xz,d.xz),1e-6),b=dot(o,d.xz),c=dot(o,o)-pit.z*pit.z;
     float t=(-b+sqrt(max(0.,b*b-a*c)))/a;
     vec3 q=P+d*t;
-    if(q.y>pit.w+.08)discard;
-    float deep=max(0.,pit.w-q.y);
+    float top=pit.w+dot(tilt,q.xz-pit.xy);                                   // height of the rim above this bit of wall
+    if(q.y>max(top,P.y)+.08)discard;
+    float deep=max(0.,top-q.y);
     vec3 n=vec3(-(q.xz-pit.xy)/pit.z,0.).xzy;
     float e=.02,r0=relief(q);
     vec3 grad=vec3(relief(q+vec3(e,0,0))-r0,relief(q+vec3(0,e,0))-r0,relief(q+vec3(0,0,e))-r0)/e;
@@ -590,6 +605,9 @@ export function create(ctx){
   const mouths=[],rims=[],stones=[]
   for(const p of list){
    mouths.push(patch(p,[0,.3,.6,.85,1].map(k=>[()=>max(.001,k*p.R),()=>.03]),()=>[1,1,1],[p.x,p.z,p.R,p.y+.03]))
+   const m=mouths[mouths.length-1],n=m.attributes.position.count,tl=new Float32Array(n*2)
+   for(let i=0;i<n;i++)tl.set(p.tilt,2*i)
+   m.setAttribute('aTilt',new T.BufferAttribute(tl,2))
    const lump=a=>.65+.35*sin(4*a+p.z)+.25*sin(9*a+p.x)
    rims.push(patch(p,lips.map(([d,h])=>[a=>edge(p,a)+d*(1+.25*sin(5*a+p.r*7)),a=>h>.04?.035+(h-.03)*lump(a):h]),
     (j,a,x,z)=>{const k=lips[j][2]*(.94+.16*sin(17*a+j*3));return tint3(x,z).map(v=>v*k)}))
@@ -646,7 +664,7 @@ export function create(ctx){
    if(scene.fog){L.uHaze.value=scene.fog.color;L.uFog.value=scene.fog.density||0}
   }
   return {list,get deep(){return deep},get to(){return to},get mode(){return mode},get fade(){return fade},get heard(){return heard},
-   release(){for(const h of holds.splice(0)){const i=blockers.indexOf(h);if(i>=0)blockers.splice(i,1)}},
+   release(){weed();for(const h of holds.splice(0)){const i=blockers.indexOf(h);if(i>=0)blockers.splice(i,1)}},
    near(x,z){let d=99;for(const p of list)d=min(d,hypot(x-p.x,z-p.z)-p.r);return d},
    // Fixed for the take: one has no bottom, the rest form a single ring of one-way tunnels.
    reset(){
@@ -987,9 +1005,10 @@ export function create(ctx){
       else if(!p.shut&&live&&!falling){
        // Moves the player: carried out along the flow and toward the nearer edge, round any trunk, never into the sea.
        const push=C.carry*walk*dt,ax=dx/d*.75+p.dx*.5,az=dz/d*.75+p.dz*.5,l=hypot(ax,az)||1
-       for(const t of [0,.9,-.9,1.7,-1.7]){
+       for(let i=0;i<6;i++){                               // last try ignores trunks: the walker's own collision slides you round
+        const t=turns[i]
         const x=player.x+(ax*cos(t)-az*sin(t))/l*push,z=player.z+(az*cos(t)+ax*sin(t))/l*push
-        if(land(x,z)>.3&&!solid(x,z,.27)&&pits.near(x,z)>.3){player.x=x;player.z=z;break}
+        if(land(x,z)>.3&&(i>4||!solid(x,z,.27))&&pits.near(x,z)>.3){player.x=x;player.z=z;break}
        }
       }
       if(p.left<=0){p.mode='settle';p.left=C.settle;shut(p,false)}

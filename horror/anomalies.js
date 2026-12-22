@@ -489,15 +489,15 @@ export function create(ctx){
   u.haze.value=scene.fog?.color??new T.Color(0x647475);u.grime.value=grime;u.tint.value=tint;u.size.value=new T.Vector2(w,h)
   pane.onBeforeRender=function(gl,world,camera){
    if(camera!==cam||u.live.value<=0)return // never from inside another reflection
-   if(!listed){ // other mirrors, and here the lighthouse
+   if(!listed){ // other mirrors, drifting specks (they smear), and here the lighthouse
     listed=true
-    world.traverse(o=>{if(o!==pane&&o.isReflector)hidden.push(o)})
+    world.traverse(o=>{if(o!==pane&&(o.isReflector||o.isPoints))hidden.push(o)})
     if(lies)for(const o of world.children)if((o.isMesh||o.isSprite)&&hypot(o.position.x-ctx.tower.x,o.position.z-ctx.tower.z)<4.4)hidden.push(o)
    }
    for(let i=0;i<hidden.length;i++){before[i]=hidden[i].visible;hidden[i].visible=false}
    const seen=lies&&extra
    if(seen){ // someone stands behind you, but only in here
-    const it=byId('mirror'),dx=player.x-it.x,dz=player.z-it.z,d=hypot(dx,dz)||1,px=player.x+dx/d*1.5-dz/d*.62,pz=player.z+dz/d*1.5+dx/d*.62
+    const it=byId('mirror'),dx=player.x-it.x,dz=player.z-it.z,d=hypot(dx,dz)||1,px=player.x+dx/d*1.3-dz/d*.42,pz=player.z+dz/d*1.3+dx/d*.42
     stranger.visible=true;stranger.position.set(px,ground(px,pz)-.04,pz);stranger.rotation.y=atan2(-dx,-dz)
    }
    reflect.call(this,gl,world,camera)
@@ -988,7 +988,10 @@ export function create(ctx){
  let event=null,wait=60
  // Only ever seen in the mirror.
  const stranger=new T.Group()
- {const c=new T.Mesh(coat,paint),b=new T.Mesh(boots,paint);c.position.y=1.55;stranger.add(c,b)}
+ { // your torch points away from it, so it has a little light of its own
+  const pale=paint.clone();pale.onBeforeCompile=paint.onBeforeCompile;pale.emissive.set(0x2c2410)
+  const c=new T.Mesh(coat,pale),b=new T.Mesh(boots,pale);c.position.y=1.55;stranger.add(c,b)
+ }
  stranger.visible=false;scene.add(stranger)
  function endEvent(){event=null;wait=between(50,120)}
  const goHome=i=>{if(!i.seen&&!visible(i.home.x,i.home.z,i.rad)&&reach(i.home.x,i.home.z)>i.rad+2){pose(i);reshade();return true}}
@@ -1205,7 +1208,7 @@ export function create(ctx){
   return list
  })()
  const [glowC,gg]=board(64,64),soft=gg.createRadialGradient(32,32,0,32,32,32)
- soft.addColorStop(0,'rgba(255,255,255,1)');soft.addColorStop(.18,'rgba(250,252,255,.55)');soft.addColorStop(1,'rgba(240,246,255,0)');gg.fillStyle=soft;gg.fillRect(0,0,64,64)
+ for(let i=0;i<=12;i++){const v=i/12;soft.addColorStop(v,'rgba(248,251,255,'+((1-v)**2*Math.exp(-4.5*v)).toFixed(4)+')')};gg.fillStyle=soft;gg.fillRect(0,0,64,64)
  const bloom=new T.Sprite(new T.SpriteMaterial({map:printed(glowC),transparent:true,opacity:0,blending:T.AdditiveBlending,depthWrite:false,fog:false}));bloom.visible=false;scene.add(bloom)
  const trunks=blockers.filter(b=>b[2]===.32&&!own.has(b)),boulders=blockers.filter(b=>b[2]>.5&&b[2]<1.6&&!own.has(b))
  const shot={calm:0,next:0,taken:false,kind:null,at:0,looked:false,frames:0,shownFrames:0}
@@ -1247,7 +1250,7 @@ export function create(ctx){
   const p=findPost(kind);if(!p)return false
   const m=models[kind],g=m.group
   g.position.copy(p);g.rotation.y=atan2(player.x-p.x,player.z-p.z);g.visible=m.open.visible=true;m.shut.visible=false
-  bloom.position.set(p.x+sin(g.rotation.y)*.45,p.y+m.h,p.z+cos(g.rotation.y)*.45);bloom.scale.setScalar(4.2);bloom.visible=true;bloom.material.opacity=.85
+  bloom.position.set(p.x+sin(g.rotation.y)*.45,p.y+m.h,p.z+cos(g.rotation.y)*.45);bloom.scale.setScalar(6);bloom.visible=true;bloom.material.opacity=.85
   shot.kind=kind;shot.at=s.elapsed;shot.taken=true;shot.looked=false;shot.frames++
   shutter(s,p);return true
  }
