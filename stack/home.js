@@ -2,7 +2,7 @@ import * as T from 'three'
 import {V} from './build.js'
 const {sin,cos,PI}=Math
 const black=0x211d25,ivory=0xe5cda8,brass=0xb47747
-export function homes(b){
+export function homes(b,connected=false){
  const {add,box,block,rand,concrete,wood,glow,foliage,velvet,tube,cable,cylinder,shadow,halo,light}=b
  function plant(x,y,z,h,pot=true){
   if(pot){
@@ -65,7 +65,10 @@ export function homes(b){
    box(0,-.072,s*(14.125+j*.25),28,.14,.246,c,wood)
   }
   box(0,3.29,s*18.6,28,.2,9.22,0x7e6555,concrete)
-  box(0,1.6,s*23.1,28,3.2,.24,0x927b6a,concrete)
+  if(connected&&s>0){
+   // An unbroken edge of parquet dissolves into the strand.
+   for(let i=0;i<8;i++)box(0,-.072,23.125+i*.25,28,.14,.246,i%2?0x85604a:0x91604a,wood)
+  }else box(0,1.6,s*23.1,28,3.2,.24,0x927b6a,concrete)
   for(const x of [-14,-4,4,14]){
    box(x,1.6,s*18.55,.18,3.2,9.1,0xb09374,concrete)
    block(x,s*18.55,.18,9.1)
@@ -136,7 +139,7 @@ export function homes(b){
    plant(sx,0,z(16.09),1.64)
    plant(sx,0,z(21.7),1.32)
    // Kitchen on the back wall.
-   const kx=x+s*(half-1.77)
+   const kx=x+s*(half-1.77)+(connected&&s>0&&x===0?.31:0)
    box(kx,.45,z(22.47),2.97,.92,.88,0x795a42,wood)
    box(kx,.935,z(22.47),3.12,.077,.98,ivory,concrete)
    block(kx,z(22.47),3.14,.95)

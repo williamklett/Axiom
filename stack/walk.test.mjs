@@ -23,50 +23,74 @@ test('furniture blocks diagonal travel without trapping the player',()=>{
  assert.ok(p.z>20)
 })
 
-import {phase,turn,mirrorSignal} from './phase.mjs'
-test('the second walker follows the island bearing, respects rails and resets on a new take',()=>{
- const p=phase([])
- for(let i=0;i<150;i++)p.follow(Math.sin(turn)*.1,-Math.cos(turn)*.1)
- assert.ok(Math.abs(p.x)<1e-8)
- assert.ok(p.z>=11.25&&p.z<11.36)
- p.toggle()
- const z=p.z
- p.follow(0,1)
- assert.equal(p.z,z)
- p.reset()
- assert.equal(p.z,21.34)
- assert.equal(p.weight,.5)
- assert.equal(p.active,false)
-})
-test('crossing the entire bridge swaps bits only once and the return inverts it',()=>{
- const p=phase([])
- let v=1,count=0
- const cycle=(key,n)=>{
-  const input=new Set([key,'ShiftLeft'])
-  for(let i=0;i<n;i++)p.step(.05,-turn,input,false,k=>{
-   if(k==='cross'){v=mirrorSignal(v);count++}
-  })
+import {phase,local,seam,deck,end,mirrorSignal} from './phase.mjs'
+import {walker} from '../footing.mjs'
+
+const land=()=>1.5
+function crossing(z,walls=[],blockers=[]){
+ const border=phase(walls,land),feet={x:0,y:land(),z}
+ const gait=walker(land,land,blockers,border)
+ gait.reset(feet)
+ function walk(n,direction=1){
+  let air=0,impact=0
+  for(let i=0;i<n;i++){
+   gait.step(feet,-direction*Math.PI/2,0,1,false,border.active?10:16,.01)
+   air=Math.max(air,gait.air);impact=Math.max(impact,gait.impact)
+  }
+  return {air,impact}
  }
- p.toggle()
- Object.assign(p,{x:-12,z:0})
- cycle('KeyD',55);cycle('KeyA',76)
- assert.equal(count,0)
- cycle('KeyD',170)
- assert.equal(count,1);assert.equal(v,2)
- cycle('KeyA',170)
- assert.equal(count,2);assert.equal(v,1)
+ return {feet,border,gait,walk}
+}
+test('the entire shimmer is traversable, with a continuous fade and a physical drop',()=>{
+ for(const z of [19,24,28,32,35,39,45]){
+  const {feet,border,gait,walk}=crossing(z)
+  assert.equal(border.blend(0,z),0)
+  assert.equal(border.blend(seam,z),.5)
+  walk(410)
+  assert.ok(border.active&&gait.vx>1.8)
+  assert.equal(border.blend(feet.x,z),1)
+  assert.equal(feet.y,deck)
+  const {air,impact}=walk(430,-1)
+  assert.ok(!border.active&&air>1&&impact>.8)
+  assert.equal(feet.y,land())
+  assert.ok(Math.abs(feet.z-z)<1e-6)
+  walk(380)
+  assert.ok(border.active)
+ }
+})
+test('apartment furniture replaces island collision past the border',()=>{
+ const {walk,feet,border}=crossing(32,[[-1,1,21,22]],[[6,32,.65]])
+ walk(550)
+ assert.ok(border.active&&local(feet.x,feet.z).z>=22&&feet.x>7)
+})
+test('the bridge swaps bits once per full crossing',()=>{
+ const p=phase([],land),events=[]
+ p.active=true
+ for(const u of [-12,0,-12,0,12,13,0,-12])p.tick({x:seam+end,z:32+u},.05,e=>events.push(e))
+ assert.deepEqual(events,['cross','cross'])
  assert.deepEqual([0,1,2,3].map(mirrorSignal),[0,2,1,3])
 })
-test('a lift ride commits once and hidden exposure stays hidden across transitions',()=>{
- const p=phase([])
- p.hidden=true;p.toggle()
- Object.assign(p,{z:-21.6})
- p.enter();p.toggle()
- assert.equal(p.active,true)
- const events=[]
- for(let i=0;i<60;i++)p.step(.05,0,new Set(),true,e=>events.push(e))
+test('a lift ride commits once and returns to the apartment floor',()=>{
+ const p=phase([],land),feet={x:seam+end+21.6,z:32,y:deck},events=[]
+ p.active=true;p.enter(feet)
+ for(let i=0;i<60;i++)p.tick(feet,.05,e=>events.push(e))
  assert.deepEqual(events,['arrive'])
  assert.equal(p.floor,123)
- p.toggle();p.step(.05,0,new Set(),true,()=>{})
- assert.equal(p.weight,0)
+ assert.equal(local(feet.x,feet.z).z,20.3)
+ p.reset()
+ assert.equal(p.active,false)
+ assert.equal(p.floor,86)
+})
+test('turning on landing climbs back without snapping up to the floor',()=>{
+ const {walk,feet,border}=crossing(32)
+ walk(300)
+ walk(160,-1)
+ assert.ok(!border.active&&feet.x>seam-3)
+ assert.equal(feet.y,land())
+ for(let i=0;i<180&&!border.active;i++){
+  const y=feet.y
+  walk(1)
+  assert.ok(Math.abs(feet.y-y)<.06)
+ }
+ assert.ok(border.active)
 })

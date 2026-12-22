@@ -95,18 +95,25 @@ export function recorder(gl,archive){
     c+=max(near-.19,0.)*.21+max(far-.15,0.)*.16;
     c=mix(c,far,.034+.24*drop.z);
     if(overlap>0.){
-     vec3 room=texture2D(other,uv).rgb;
-     // A soft aperture keeps distant objectives legible down the centre.
-     float bias=1.-.31*(1.-smoothstep(.015,.16,radial))*min(1.,2.*(1.-overlap));
-     float amount=overlap*bias;
+     // Bands of refraction migrate through the double exposure.
+     // Both distortion and colour separation vanish at either endpoint.
+     float haze=4.*overlap*(1.-overlap);
+     float ripple=sin(uv.y*24.+clock*1.4+sin(uv.x*16.-clock));
+     float vein=sin(uv.x*61.+ripple*1.6+clock*.6);
+     vec2 offset=haze*vec2(.0026*vein,.0018*ripple);
+     vec3 room=texture2D(other,uv+offset).rgb;
+     room.r=texture2D(other,uv+offset*1.55).r;
+     room.b=texture2D(other,uv+offset*.42).b;
+     float amount=overlap+haze*(vein*.042+ripple*.035);
      if(ranges.x>0.){
       float depth=texture2D(islandDepth,uv).r;
       float distanceToIsland=ranges.x*ranges.y/mix(ranges.y,ranges.x,depth);
-      float foreground=1.-smoothstep(2.,11.,distanceToIsland);
-      amount*=1.-.67*foreground*min(1.,2.*(1.-overlap));
+      amount*=1.-.48*(1.-smoothstep(.35,1.9,distanceToIsland))*haze;
      }
      vec3 mixed=mix(sqrt(max(c,vec3(0.))),sqrt(max(room,vec3(0.))),amount);
-     c=mixed*mixed;
+     vec3 film=.5+.5*cos(vec3(0.,2.1,4.2)+ripple*2.6+vein*.42+clock*.43);
+     float crest=pow(.5+.5*vein,8.);
+     c=mixed*mixed+haze*haze*(.002+.009*crest)*film;
     }
     // Veiling glare blooms from the exposed sky and wet reflections.
     c+=light*(.14+min(far,vec3(1.))*.72)*vec3(.81,.91,1.);

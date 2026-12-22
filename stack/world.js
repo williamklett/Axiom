@@ -8,12 +8,12 @@ import {court} from './court.js'
 
 // One scene builder for the standalone floor and the second Low Water realm.
 // Consumers own the clock, camera, renderer and input.
-export function createStack(){
+export function createStack(connected=false){
  const scene=new T.Scene()
  scene.background=new T.Color(0x33172d)
  scene.fog=new T.FogExp2(0x341c3c,.032)
  scene.add(new T.HemisphereLight(0xafa9ed,0x8e5853,.66))
- const b=build(scene),plants=homes(b),animate=court(b,plants)
+ const b=build(scene),plants=homes(b,connected),animate=court(b,plants)
  furnish(b,plants)
  const cars=transit(b)
  const skyline=metropolis(b)
