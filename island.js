@@ -767,7 +767,7 @@ const baseSun=sun.color.clone(),baseRose=rose.color.clone(),baseFog=scene.fog.co
 let last=performance.now(),stride=0
 seaFans(scene,ground,V(X,H,Z),contact)
 casualties({scene,ground,blockers,contact})
-const double=negative({scene,ground,blockers,halo:halo.material.map})
+const double=negative({scene,ground,blockers,halo:halo.material.map,marineLight,bed,sun,tower:V(X,H,Z),beacon,soil})
 const pool=tidePool(scene,wind,dome,terrain,sea)
 spray(scene,wind,haze,density)
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
@@ -820,7 +820,7 @@ function frame(now){
  }
  double.update({player,yaw,pitch,elapsed,dt:menu.open?0:dt,torch,probes,keys,top,dead,ending,take,value})
  pool.visible=cam.position.distanceTo(pool.position)<33
- recordFrame(scene,cam,elapsed,dt,double.root)
+ recordFrame(scene,cam,elapsed,dt)
  requestAnimationFrame(frame)
 }
 pause();frame(last)
