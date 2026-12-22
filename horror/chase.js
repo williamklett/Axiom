@@ -132,6 +132,7 @@ export function create(ctx){
  }
  const seen=h=>facing(h)>TUNE.sight.fov&&!hidden(h,TUNE.sight.solid)
  function sheltered(){
+  if(ctx.shared?.masked)return true // the moving swing covers the player (anomalies.js)
   const a=ctx.shared?.hides
   if(a)for(let i=0;i<a.length;i++)if(hypot(a[i].x-player.x,a[i].z-player.z)<a[i].r)return true
   return false

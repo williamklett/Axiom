@@ -47,7 +47,16 @@ export function create(ctx){
  const grime=printed(stain);grime.wrapS=grime.wrapT=T.RepeatWrapping
  // Fourth colour channel carries gloss, so one material does cloth, rust and wet leather.
  const paint=new T.MeshPhongMaterial({vertexColors:true,map:grime,bumpMap:grime,bumpScale:.02,specular:0x474d4d,shininess:38})
- paint.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <specularmap_fragment>','#include <specularmap_fragment>\n specularStrength*=vColor.a;')}
+ // The same salt and rain as salt.js puts on the buildings, but finer: these are small things, seen close.
+ const mineral=ctx.surfaces?.lime??grime
+ paint.onBeforeCompile=s=>{
+  s.uniforms.mineral={value:mineral}
+  s.fragmentShader='uniform sampler2D mineral;float crust;\n'+s.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+   {float grain=texture2D(mineral,vMapUv*1.9).r,runs=texture2D(mineral,vMapUv*vec2(1.3,.11)+.44).r;
+    crust=smoothstep(.2,.62,grain*.7+runs*.5);
+    diffuseColor.rgb*=(.66+.62*grain)*mix(vec3(.74,.83,.72),vec3(1.08,1.07,1.03),crust);}`)
+   .replace('#include <specularmap_fragment>','#include <specularmap_fragment>\n specularStrength*=vColor.a*(1.1-.45*crust);')
+ }
  // Draws nothing but still throws a shadow.
  const ghost=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false})
 
@@ -807,6 +816,8 @@ export function create(ctx){
   for(const b of it.solids){blockers.push(b);own.add(b)}
   if(it.pic)it.normal=it.pic.material.map
   it.slot=items.length;pose(it);items.push(it)
+  // The ground keeps the stain of whatever stands here, even in a take when it does not. (Not the bicycle: it travels.)
+  if(p.id!=='bicycle'&&p.type!=='stuck')ctx.contact?.(it.x,it.z,(p.type==='ring'?1.9:it.rad+.55),p.type==='ring'?.3:.48)
   if(p.type==='ring')trodden(it.x,it.z,2.15,it.pairs.map(o=>[o.position.x,o.position.z]))
  }
  const byId=id=>items.find(i=>i.id===id)

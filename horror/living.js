@@ -22,7 +22,7 @@ export const TUNE={
  pits:{count:6,r:[.85,1.45],trip:.8,hop:.35,gap:14,reachX:40,reachZ:48,line:2.2,spawn:6,relay:6,door:6,
   fall:.6,dark:.3,deep:.95,rise:.7,toss:3,drop:-9,hear:9,echo:1.2,
   bowl:{x:36,z:44,r:1.55,within:9,hear:13,eyes:2.5,nerve:1.1}},         // the one in the crater: larger, and occupied
- pockets:{light:{g:3.6,fall:1.8},slide:.28,sea:.3,drift:[2,4.5],drops:170,pebbles:7,see:16,
+ pockets:{light:{g:3.6,fall:1.8,leap:4.25},slide:.28,sea:.3,drift:[2,4.5],drops:170,pebbles:7,see:16,
   // slide: share of walking speed. rain: how much of the island's own rain is left while you stand inside
   list:[{kind:'light',x:-13,z:13,r:5,rain:.12},{kind:'heavy',x:12,z:12,r:4.5,rain:1},{kind:'still',x:-17,z:-14,r:5.5,rain:0},
    {kind:'slide',x:22,z:32,r:6,rain:.12},{kind:'reverse',x:17,z:-22,r:5,rain:.25}]},
@@ -857,12 +857,13 @@ export function create(ctx){
     if(rain){const w=inside?inside.rain:1;if(rate!==w){rate=abs(w-rate)<.01?w:rate+(w-rate)*ease(4,dt);rain.material.opacity=wet*rate}}
     const press=kind==='heavy'?1:0;if(heavy!==press)heavy=abs(press-heavy)<.01?press:heavy+(press-heavy)*ease(2.2,dt)
     weight(heavy)
-    air=player.y>floorAt(player.x,player.z)+.05
+    const flew=air;air=player.y>floorAt(player.x,player.z)+.05
     if(live&&!falling&&dt>0){
      // island.js applies gravity in four sub-steps; undo that to recover the speed it ended on.
      const g=ctx.regions?.[s.loc]?.g??16,vy=(player.y-ly)/dt-.375*g*dt
      if(air&&abs(player.y-ly)<2){
-      if(kind==='light')ctx.lift(max(-C.light.fall,vy+max(0,g-C.light.g)*dt)) // floats up, drifts down
+      // On the frame you leave the ground part of the step was still standing, so take the walker's own jump speed.
+      if(kind==='light')ctx.lift(!flew&&player.y>ly?C.light.leap:max(-C.light.fall,vy+max(0,g-C.light.g)*dt)) // floats up, drifts down
       else if(kind==='heavy'&&vy>0)ctx.lift(0)                                  // no jumping here
      }
      if(kind==='slide'){

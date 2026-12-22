@@ -248,7 +248,7 @@ function makeChain(ground,{length,count:n,base,tip,taper}){
   const hold=C.grip*(1-D.slick)
   for(let i=5;i<N;i++){
    if(low[i]<0&&(i<11||D.sunk))continue
-   const g=low[i]+rad[i]*.8
+   const g=low[i]+rad[i]*.8-max(0,14-i)*.3
    if(y[i]<g){y[i]=g;if(oy[i]<g)oy[i]=g;ox[i]+=(x[i]-ox[i])*hold;oz[i]+=(z[i]-oz[i])*hold}
   }
   touch?.()
@@ -1048,7 +1048,7 @@ export function create(ctx){
    wantCoil=1;D.slick=1;tension=.5+.5*u;mix.grip=1-.5*slack;mix.heart=.55+.45*clamp(at/G.time);mix.creak=.25;mix.groan=.35
   }else if(p==='sink'){
    const k=smooth(0,1,u)
-   berth(offshore+5*k,side,3,dt,-H.depth-4*k)
+   berth(offshore+9*k,side,4.5,dt,-H.depth-1.2*k)
    aim(px(sd+2+5*u),1.6*(1-u)-3.5*u,pz(sd+2+5*u),2.6,.8,.35,.3+.5*u);D.limp=.45*sin(PI*u)
    wantCurl=1.4*(1-u);D.wave=.6;tension=.1;wantPale=1-smooth(.5,1,u)
    mix.exhale=smooth(0,.12,u)*(1-u*.8);mix.groan=.25*(1-u)
