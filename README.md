@@ -1,0 +1,45 @@
+# AXIOM  /  Visual mood board
+
+A first-person browser game about crossing into places where the rules of reality change.
+
+## 01  /  Recovered footage
+
+**Current direction.** Someone walked down this beach with a cheap camcorder just before dark. The flashlight catches the nearest few feet. Everything else is a guess.
+
+[![The approach along the beach](scenes/shore-tape.png)](scenes/shore-tape.png)
+
+| The threshold | The flooded chamber |
+| --- | --- |
+| [![Lighthouse door](scenes/door-tape.png)](scenes/door-tape.png) | [![The lens](scenes/lens-tape.png)](scenes/lens-tape.png) |
+
+[![Something in the water](scenes/visitor-tape.png)](scenes/visitor-tape.png)
+
+**Camera** · Keep the lens at human height. Let it lag behind a turn. Hold long enough for the eye to pick something out of the noise.
+
+**Light** · Wet iron, grey surf, a little green in the shadows. Let the flashlight blow out the closest surface and lose the far wall.
+
+**Sound** · Surf and handling noise give way to a 122 BPM instrumental. A sliding sub under a steady kick, swung hats, wet resonant synths and dotted echoes. At the peak, let the rhythm fall away until only breathing chords remain.
+
+## Earlier studies
+
+<details>
+<summary>02  /  Daylight — salt, glass and impossible growth</summary>
+
+| Strand | Threshold |
+| --- | --- |
+| ![Beach](scenes/shore.png) | ![Door](scenes/door.png) |
+| ![Lens](scenes/lens.png) | ![Visitor](scenes/visitor.png) |
+
+</details>
+
+<details>
+<summary>03  /  Blacklight — colour and disorientation</summary>
+
+| Strand | Threshold |
+| --- | --- |
+| ![Beach](scenes/night.png) | ![Door](scenes/door-night.png) |
+| ![Lens](scenes/lens-night.png) | ![Visitor](scenes/visitor-night.png) |
+
+</details>
+
+All twelve frames are AI-generated concept studies for Axiom. [Browse full-resolution images](scenes/).
