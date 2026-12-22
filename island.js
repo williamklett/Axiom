@@ -1,3 +1,5 @@
+import {dissipation} from './selection.mjs'
+import {succession} from './succession.mjs'
 import {highland} from './highland.js'
 import {exposures} from './exposure.mjs'
 import {walker,footing} from './footing.mjs'
@@ -257,6 +259,9 @@ const halo=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(haloCanvas
 halo.scale.setScalar(13);halo.position.copy(beam.position);scene.add(halo)
 const blockers=[[X,Z,3.55]]
 const rock=worn(0x585854,lime,.082),bark=worn(0xada69a,texture(barkURL),.084,0x171514)
+const flora=succession(X,Z,ground)
+let entropy=0,epoch=0
+flora.tint(bark,'bark')
 const grasses=[],branches=[],trunks=[],stones=[]
 let stateSeed=3458
 function scatter(){return (stateSeed=Math.imul(stateSeed,1664525)+1013904223>>>0)/4294967296}
@@ -347,8 +352,8 @@ function grove(url,instances,amount){
    transformed.x+=uv.y*uv.y*gust*${amount};
   `)
  }
- mat.customProgramCacheKey=()=>url.slice(-36)+amount
- const g=new T.PlaneGeometry(1,1,4,2).translate(0,.5,0)
+ flora.tint(mat,url===grassURL?'grass':'crown')
+ const g=new T.PlaneGeometry(1,1,5,5).translate(0,.5,0)
  const o=new T.InstancedMesh(g,mat,instances.length),dummy=new T.Object3D()
  instances.forEach(([position,w,h,angle,roll],i)=>{
   dummy.position.copy(position);dummy.scale.set(w,h,1)
@@ -649,7 +654,7 @@ function hud(){
  $('aside').textContent=top?'BEACON ONLINE':relays.map(o=>o.name+' ['+o.goal+']   '+(o.on?'ONLINE':bearing(o))).join('\n')+'\nBeacon   '+(won?'ONLINE':bearing(door))
  const tools=(relays[0].on?'   C stillness in Tower':'')+(relays[1].on?'   C motion in Fen':'')
  $('footer').textContent='SIGNAL   '+value+tools+'\n'+(notes?
- [...discoveries,...log].join('\n')+'\nTab close':'F pulse   Q probe   R reset   Tab recordings')
+ ['GENERATION '+epoch+'  /  SIGNAL LOSS '+Math.round(entropy*100)+'%',...discoveries,...log].join('\n')+'\nTab close':'F pulse   Q probe   R reset   Tab recordings')
  $('#prompt').textContent=syncing?'Hold still  /  '+Math.ceil(5-syncing)+' s   ·   Hold C to borrow stillness':
  elapsed<until?notice:top?'E  /  Descend':near?'E  /  '+(near===door?'Ascend tower':'Tune '+near.name+' relay'):''
  const fade=damage/3.6
@@ -661,7 +666,7 @@ const burnMode=location.hash==='#burn'
 const state={seen:0,items:[],jar:false,open:false,erased:false,next:null}
 const jar={x:-26,z:-8}
 let footNoise
-let beatNow=0,prevTime=0,loops=0,ending=0,foreign=false,context,surf,hum,rise
+let burnRisk=0,beatNow=0,prevTime=0,loops=0,ending=0,foreign=false,context,surf,hum,rise
 const film=$('#film'),cut=$('#cut')
 function soundBed(){
  if(context)return context.resume()
@@ -807,6 +812,7 @@ function burnFrame(dt){
   }
  }
  const swell=state.next==null?0:clamp(1-(state.next-beatNow)/4)
+ burnRisk=Math.max(state.seen/3,foreign&&!torch.visible?swell*.84:0)
  const threat=state.seen>1&&!ending&&!dead
  if(context){
   surf.gain.setTargetAtTime(muted||foreign||threat||ending||dead?0:.24,context.currentTime,.07)
@@ -829,13 +835,16 @@ window.onhashchange=()=>location.reload()
 const burnSun=new T.Color(0x9944ff),burnRose=new T.Color(0xff0928),burnFog=new T.Color(0x511635)
 const baseSun=sun.color.clone(),baseRose=rose.color.clone(),baseFog=scene.fog.color.clone()
 let last=performance.now()
-seaFans(scene,ground,V(X,H,Z),contact)
+seaFans(scene,ground,V(X,H,Z),contact,flora)
+flora.plant(scene,grasses,branches,ground)
 casualties({scene,ground,blockers,contact})
 resetWalk()
 highland(scene,marineLight)
 const pool=tidePool(scene,wind,dome,terrain,sea)
 spray(scene,wind,haze,density)
+let lastGrowth=-1
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
+const beaconDirection=V()
 const flashes=$('#flashes')
 flashes.checked=!motion.matches
 motion.addEventListener('change',()=>{if(motion.matches)flashes.checked=false})
@@ -849,6 +858,17 @@ function frame(now){
   else for(let i=0;i<4&&!dead;i++){move(dt/4);updateProbes(dt/4);survival(dt/4)}
   hud()
   }
+ }
+ const ecology=flora.update(elapsed,player)
+ epoch=ecology.generation
+ if(!menu.open){
+  const loss=dead?1:burnMode?burnRisk:damage/3.6
+  entropy=dissipation(entropy,ecology.pressure,loss,dt)
+  if(top||ending)entropy=0
+ }
+ if(elapsed-lastGrowth>.86){
+  sun.shadow.needsUpdate=true
+  lastGrowth=elapsed
  }
  const active=!top&&!dead&&!ending
  const scale=motion.matches||!active?0:1
@@ -898,7 +918,9 @@ function frame(now){
  discharge.position.set(-sin(pulse.heading),.41,-cos(pulse.heading))
  discharge.intensity=pulse.light*6.5
  pool.visible=cam.position.distanceTo(pool.position)<33
- recordFrame(scene,cam,elapsed,dt,pulse)
+ cam.updateMatrixWorld()
+ beaconDirection.set(X,H+17,Z).applyMatrix4(cam.matrixWorldInverse).normalize()
+ recordFrame(scene,cam,elapsed,dt,pulse,entropy,beaconDirection,motion.matches)
  requestAnimationFrame(frame)
 }
 pause();frame(last)
