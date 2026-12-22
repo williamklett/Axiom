@@ -452,7 +452,7 @@ export function create(ctx){
   const chair=new T.Mesh(mergeGeometries(C),worn);scene.add(chair)
   ticks.push(take=>{
    const i=steps.length+1-2*take
-   if(i>=steps.length-1)chair.position.set(ix+.9,1.14,iz);else chair.position.copy(steps[min(steps.length-1,max(1,i))]??V(ix+.9,1.14,iz))
+   if(i>=steps.length-1)chair.position.set(ix+2.2,1.0,iz);else chair.position.copy(steps[min(steps.length-1,max(1,i))]??V(ix+2.2,1.0,iz))
    chair.rotation.y=.06*sin(take*2)
   })
  }
