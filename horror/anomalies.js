@@ -315,6 +315,12 @@ export function create(ctx){
  const stranger=flat(.95,1.9,crisp(pixels(12,24,[...head,...limbs,...down].map(r=>r.replace(/^#\w+/,c=>c===ink?'#e9e4d0':'#0b0c0f')))))
  stranger.visible=false;scene.add(stranger)
  function endEvent(){event=null;stranger.visible=false;wait=between(50,120)}
+ // Is a figure standing at x,z visible from the knees up over the terrain?
+ function overDunes(x,z){
+  const a=player.y+1.6,b=ground(x,z)+.5
+  for(let t=.1;t<.97;t+=.05)if(ground(player.x+(x-player.x)*t,player.z+(z-player.z)*t)>a+(b-a)*t)return false
+  return true
+ }
  const starts={
   // Every object of one kind has turned towards you.
   turn(){
@@ -328,12 +334,13 @@ export function create(ctx){
   },
   // Somebody low-resolution at the edge of the fog.
   edge(){
-   const d=max(22,min(40,.6/(scene.fog?.density||.014)))
-   for(let i=0;i<20;i++){
+   const d=max(20,min(32,.6/(scene.fog?.density||.014)))
+   for(let i=0;i<30;i++){
     const t=between(0,2*PI),x=player.x+sin(t)*d,z=player.z+cos(t)*d
     if(ground(x,z)<.3||visible(x,z,1)||blockers.some(b=>hypot(x-b[0],z-b[1])<b[2]+.6))continue
     const w=ctx.tower,tx=w.x-player.x,tz=w.z-player.z,on=tx*sin(t)+tz*cos(t)
     if(on>0&&Math.abs(tx*cos(t)-tz*sin(t))<5)continue // hidden behind the lighthouse
+    if(!overDunes(x,z))continue
     stranger.position.set(x,ground(x,z)-.04,z);stranger.visible=true
     return {x,z,set:[],age:0,until:60}
    }

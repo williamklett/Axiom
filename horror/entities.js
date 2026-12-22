@@ -93,7 +93,7 @@ export function create(ctx){
  // near it burns you to ash. In the beam it must stop, and stopping ends it.
  const waver=(()=>{
   const root=new T.Group();scene.add(root)
-  const coat=lambert(0xa88a24,{side:T.DoubleSide}),dark=lambert(0x090a0a),skin=lambert(0x8d8478)
+  const coat=lambert(0x6f5c1c,{side:T.DoubleSide}),dark=lambert(0x090a0a),skin=lambert(0x8d8478)
   add(root,new T.CylinderGeometry(.21,.43,1.12,12,3,true),coat,0,1.02)
   add(root,new T.SphereGeometry(.2,14,10,0,PI*2,0,PI*.72),coat,0,1.68).rotation.x=-.25
   add(root,new T.SphereGeometry(.16,10,8),dark,0,1.67,.05)
@@ -110,7 +110,10 @@ export function create(ctx){
   }
   const N=30,puff=new Float32Array(N*3),puffGeo=new T.BufferGeometry()
   puffGeo.setAttribute('position',new T.BufferAttribute(puff,3))
-  const steamMat=new T.PointsMaterial({color:0xc9d2d0,size:.13,transparent:true,opacity:.34,depthWrite:false})
+  const dot=document.createElement('canvas');dot.width=dot.height=32
+  const dg=dot.getContext('2d'),soft=dg.createRadialGradient(16,16,0,16,16,16)
+  soft.addColorStop(0,'#fff');soft.addColorStop(1,'#fff0');dg.fillStyle=soft;dg.fillRect(0,0,32,32)
+  const steamMat=new T.PointsMaterial({color:0xc9d2d0,size:.42,map:new T.CanvasTexture(dot),transparent:true,opacity:.34,depthWrite:false})
   const steam=new T.Points(puffGeo,steamMat);steam.frustumCulled=false;root.add(steam)
 
   const spots=[[28,-2],[24,-8],[30,8],[27,20],[-10,-2],[25,-18],[-4,43],[8,8]]
@@ -197,9 +200,9 @@ export function create(ctx){
     root.position.set(x,ground(x,z)+abs(run)*.06,z)
     root.rotation.y=atan2(player.x-x,player.z-z)
     root.rotation.z=still?0:.07*sin(phase*5.6)
-    steamMat.opacity=mode==='ash'?.5:.34*energy*clamp((40-near)/20)
+    steamMat.opacity=mode==='ash'?.45:.26*energy*clamp((40-near)/20)
     for(let i=0;i<N;i++){
-     const t=(s.elapsed*.55+i*.381966)%1,a=i*2.4+t*2,r=.08+.4*t
+     const t=(s.elapsed*.55+i*.381966)%1,a=i*i*2.4+t*1.3,r=.06+(.25+.35*(i%5)/4)*t
      puff[i*3]=cos(a)*r;puff[i*3+1]=1.6+1.5*t;puff[i*3+2]=sin(a)*r
     }
     puffGeo.attributes.position.needsUpdate=true
