@@ -761,7 +761,7 @@ function burnFrame(dt){
 }
 
 // Horror layer hook. Everything frightening lives in ./horror.
-const horror=initHorror({T,scene,cam,ground,zone,regions,player,torch,blockers,relays,door,say,record,burnMode,
+const horror=initHorror({T,scene,cam,ground,zone,regions,player,torch,blockers,relays,door,say,record,burnMode,music:audio,
  tower:{x:X,z:Z,h:H},
  lift(v){vy=v},
  kill(clue){

@@ -16,6 +16,7 @@
 //   record(text)             add a line to the Tab recordings
 //   lift(v)                  set the player's vertical speed (m/s); gravity then acts as usual
 //   kill(clue)               end the take; clue is shown and kept as a discovery
+//   music                    the game's HTMLAudioElement (looping score). Only score.js may change its volume
 //   burnMode                 true on the #burn level
 //
 // s (fresh each frame):
@@ -32,6 +33,9 @@ import * as space from './space.js'
 import * as chase from './chase.js'
 import * as sea from './sea.js'
 import * as places from './places.js'
+import * as living from './living.js'
+import * as missions from './missions.js'
+import * as score from './score.js'
 
 export function initHorror(ctx){
  // ctx.shared: the only channel between horror modules.
@@ -41,7 +45,7 @@ export function initHorror(ctx){
  ctx.shared={hides:[],threat:0,safeUntil:45}
  const live=[]
  let take=0
- for(const [name,mod] of Object.entries({places,entities,chase,sea,anomalies,tape,space})){
+ for(const [name,mod] of Object.entries({places,entities,chase,sea,living,anomalies,missions,tape,score,space})){
   try{live.push({name,inst:mod.create(ctx)})}
   catch(e){console.warn('horror/'+name+' failed to start',e)}
  }

@@ -1,18 +1,20 @@
 // Three hunters from design/07-enemies.md. None of them hates you: each obeys
 // one law, and the law that explains it also beats it.
-//   THE WAVER    outspends you. Keep away, or hold the torch on it until it stops.
-//   THE BATHERS  keep you here by looking. Keep one open-eyed Bather in view.
+//   THE WAVER    takes the dark. Keep away, or hold the torch on it until it stops.
+//   THE BATHERS  keep you here by looking. Unwatched, they come nearer.
 //   THE USHER    stands where you are certain to go. Turn aside at the last moment.
 const {sin,cos,hypot,atan2,PI,max,min,abs,exp,floor,random}=Math
 
 // Everything worth tuning. Seconds, metres, metres per second.
 export const TUNE={
  grace:45,
- waver:{wake:60,wakeNear:28,slow:2.5,fast:3.3,stand:2.4,near:5.5,ash:5,torchOn:.65,cool:.7,
-  beamRange:12,hold:3,holdStep:.5,holdMax:4.5,point:1.1,crumble:1.6,back:80,minSpawn:28,chase:35,tire:40},
- bathers:{enter:22,leave:25,warn:1.5,last:4.5,kill:8,recover:2,close:3.5,wake:.7,vanish:1.3,keep:2},
+ waver:{wake:60,wakeNear:28,slow:2.5,fast:3.3,stand:2.4,near:5.5,ash:5,cool:.7,minSpawn:28,chase:35,tire:25,back:80,
+  reach:12,wind:1.6,accel:5,charge:9,grab:1.5,warning:3,chargeTime:7,     // dark: wind-up, then the charge
+  beamRange:14,hold:3,holdStep:.5,holdMax:4.5,point:1.1,lunge:.4,burst:1.6}, // light: stopped, then finished
+ bathers:{enter:22,leave:25,visit:95,rest:70,arc:14,notice:1,warn:1,last:3.2,kill:6,recover:2,
+  every:.9,pace:.64,touch:1.7,gaze:12,close:1.6,wake:.7},
  usher:{first:75,gap:24,minGap:8,warn:3.3,touch:1.1,step:1.5,turnFrom:5,turnSin:.42,shrink:.85,
-  lost:.45,miss:2.6,idle:1.5,walk:1.3,life:45,rest:55,erased:100}
+  lost:.45,miss:2.6,idle:1,walk:1.6,accel:1.1,rush:5.5,keep:1.3,life:45,rest:55,erased:100}
 }
 
 const clamp=(x,a=0,b=1)=>max(a,min(x,b))
@@ -75,7 +77,7 @@ export function create(ctx){
   const osc=(type,freq)=>{const o=c.createOscillator();o.type=type;o.frequency.value=freq;o.start();return o}
   const knockO=osc('sine',120),thinO=osc('triangle',610),subO=osc('sine',46)
   au={c,master:master.gain,slap:voice(noise,'bandpass',850,1.1),surf:voice(noise,'lowpass',430,.4),
-   hiss:voice(noise,'highpass',2600,.5),knock:voice(knockO),thin:voice(thinO),sub:voice(subO),
+   hiss:voice(noise,'highpass',2600,.5),roar:voice(noise,'lowpass',210,5),knock:voice(knockO),thin:voice(thinO),sub:voice(subO),
    on:false,at:-1,knockF:knockO.frequency,thinF:thinO.frequency}
  }
  addEventListener('keydown',wakeAudio);addEventListener('pointerdown',wakeAudio)
@@ -104,138 +106,195 @@ export function create(ctx){
  }
 
  // ======================================================== 1. THE WAVER
- // Far off: someone waving for help. Near: a raincoat full of arms. Standing
- // near it burns you to ash. In the beam it must stop, and stopping ends it.
- const waver=(()=>{
-  const root=new T.Group();scene.add(root)
+ // Far off: someone waving for help. Near: a raincoat full of arms. It takes
+ // the dark. Within reach and with the torch off, it goes still, roars, and
+ // charges faster than you can run. The beam stops it dead; hold the beam and
+ // it is finished. Torch on but pointed elsewhere, standing near it burns you.
+ //
+ // MESH (restyle here). Must return: root; body (hidden when it bursts); legs[2]
+ // pivoting at the hip; arms[] of {sh,el,side,p,w} hanging down -Y, front is +Z;
+ // steam/puff/puffGeo/steamMat, a point cloud of N.
+ function buildWaver(){
+  const root=new T.Group(),body=new T.Group();scene.add(root);root.add(body)
   const coat=lambert(0x6f5c1c,{side:T.DoubleSide}),dark=lambert(0x090a0a),skin=lambert(0x8d8478)
-  add(root,new T.CylinderGeometry(.21,.43,1.12,12,3,true),coat,0,1.02)
-  add(root,new T.SphereGeometry(.2,14,10,0,PI*2,0,PI*.72),coat,0,1.68).rotation.x=-.25
-  add(root,new T.SphereGeometry(.16,10,8),dark,0,1.67,.05)
+  add(body,new T.CylinderGeometry(.21,.43,1.12,12,3,true),coat,0,1.02)
+  add(body,new T.SphereGeometry(.2,14,10,0,PI*2,0,PI*.72),coat,0,1.68).rotation.x=-.25
+  add(body,new T.SphereGeometry(.16,10,8),dark,0,1.67,.05)
   const legGeo=new T.CylinderGeometry(.075,.06,.62,6).translate(0,-.31,0)
-  const legs=[-.13,.13].map(x=>add(root,legGeo,dark,x,.62))
+  const legs=[-.13,.13].map(x=>add(body,legGeo,dark,x,.62))
   const upGeo=new T.CylinderGeometry(.075,.055,.46,6).translate(0,-.23,0)
   const loGeo=new T.CylinderGeometry(.042,.03,.52,6).translate(0,-.26,0)
   const arms=[]
   for(let i=0;i<8;i++){ // 0 and 1 are the ones you see from far away
    const side=i%2?1:-1,sh=new T.Group(),el=new T.Group()
    sh.position.set(side*(.2+.012*i),1.42-.1*(i>>1),i>1?.07:0)
-   el.position.y=-.45;add(sh,upGeo,coat);add(el,loGeo,skin);sh.add(el);root.add(sh)
+   el.position.y=-.45;add(sh,upGeo,coat);add(el,loGeo,skin);sh.add(el);body.add(sh)
    arms.push({sh,el,side,p:i*2.399,w:5.6+1.17*i})
   }
-  const N=30,puff=new Float32Array(N*3),puffGeo=new T.BufferGeometry()
+  const N=36,puff=new Float32Array(N*3),puffGeo=new T.BufferGeometry()
   puffGeo.setAttribute('position',new T.BufferAttribute(puff,3))
   const dot=document.createElement('canvas');dot.width=dot.height=32
   const dg=dot.getContext('2d'),soft=dg.createRadialGradient(16,16,0,16,16,16)
   soft.addColorStop(0,'#fff');soft.addColorStop(1,'#fff0');dg.fillStyle=soft;dg.fillRect(0,0,32,32)
   const steamMat=new T.PointsMaterial({color:0xc9d2d0,size:.42,map:new T.CanvasTexture(dot),transparent:true,opacity:.34,depthWrite:false})
   const steam=new T.Points(puffGeo,steamMat);steam.frustumCulled=false;root.add(steam)
-
-  const spots=[[28,-2],[24,-8],[30,8],[27,20],[-10,-2],[25,-18],[-4,43],[8,8]]
-  let mode='gone',x=0,z=0,held=0,heat=0,timer=0,phase=0,lastBeat=0,erased=0,said=0,hush=0,chased=0,woke=false,near=99
+  return {root,body,legs,arms,N,puff,puffGeo,steamMat}
+ }
+ const waver=(()=>{
+  const {root,body,legs,arms,N,puff,puffGeo,steamMat}=buildWaver()
+  const spots=[[28,-2],[24,-8],[30,8],[27,20],[-10,-2],[25,-18],[-4,43],[8,8],[-30,18],[40,24],[-26,-20],[12,50],[-18,38]]
+  // wave -> wind -> charge -> (wave), or in the beam: -> point -> lunge -> ash -> gone
+  let mode='gone',x=0,z=0,held=0,heat=0,timer=0,tell=0,phase=0,lastBeat=0,erased=0,said=0,hush=0,chased=0,woke=false,near=99
   function place(hidden){
    // Prefer a spot with a clear view; mid-take, never appear on screen.
    for(let pass=0;pass<2;pass++)for(let i=0;i<spots.length;i++){
     const [a,b]=spots[hidden?(i*3+erased)%spots.length:i]
     if(!dry(a,b)||hypot(a-player.x,b-player.z)<W.minSpawn)continue
     if(aim(a,ground(a,b)+1.5,b).seen===hidden&&(hidden||!pass)||(!pass&&!hidden&&!open(a,b)))continue
-    x=a;z=b;mode='wave';held=heat=said=chased=0;woke=false;return true
+    x=a;z=b;mode='wave';held=heat=said=chased=tell=0;woke=false;return true
    }
    return false
   }
-  function pose(dt,energy,point){
+  function go(speed,dt){
+   const k=speed*dt/near,nx=x+(player.x-x)*k,nz=z+(player.z-z)*k
+   if(!dry(nx,nz))return 0
+   x=nx;z=nz
+   for(let i=0;i<blockers.length;i++){
+    const b=blockers[i],ox=x-b[0],oz=z-b[1],d=hypot(ox,oz),r=b[2]+.35
+    if(d<r&&d>.001){ // slide round it, always the same way
+     x=b[0]+ox/d*r-oz/d*speed*dt*.8;z=b[1]+oz/d*r+ox/d*speed*dt*.8
+    }
+   }
+   return speed
+  }
+  function pose(dt,energy){
    phase+=dt*energy
-   const crowd=clamp((24-near)/10),k=ease(9,dt)
+   const crowd=clamp((24-near)/10),k=ease(12,dt),thrash=mode==='wave'
    for(let i=0;i<arms.length;i++){
     const a=arms[i],s=sin(phase*a.w+a.p),c=cos(phase*a.w*.83+a.p)
-    a.sh.visible=i<2||crowd>i*.1
+    a.sh.visible=i<2||!thrash||crowd>i*.1
     let rx,rz,e
-    if(point){rx=-PI/2;rz=a.side*.03*i;e=0}
+    if(mode==='point'){rx=-PI/2;rz=a.side*.03*i;e=0}                          // every arm, at you
+    else if(mode==='wind'){rx=-.35;rz=a.side*(1.25+.24*i);e=a.side*.5}         // spread wide, dead still
+    else if(!thrash){rx=-1.5+.45*c;rz=a.side*(.25+.35*s);e=.4*s}               // reaching
     else if(i<2){rx=.25*c*crowd;rz=a.side*(2.45+.5*sin(phase*5.6));e=a.side*.45*sin(phase*5.6-.7)}
     else{rx=-.6+1.2*c;rz=a.side*(1.5+1.2*s);e=1.1*c}
-    const q=point?k:1
+    const q=thrash?1:k
     a.sh.rotation.x+=(rx-a.sh.rotation.x)*q;a.sh.rotation.z+=(rz-a.sh.rotation.z)*q
     a.el.rotation.z+=(e-a.el.rotation.z)*q
    }
   }
+  const calm=()=>{mode='wave';tell=0;chased=W.chase} // gives up; only waves for a while
   return {
-   reset(){mode='gone';timer=erased=held=heat=hush=0;root.scale.set(1,1,1);root.visible=false;near=99;place(false)},
+   reset(){mode='gone';timer=erased=held=heat=hush=0;body.visible=true;root.visible=false;near=99;place(false)},
    hide(){root.visible=false;near=99},
    get near(){return near},get heat(){return heat},get mode(){return mode},get x(){return x},get z(){return z},
    update(s,quiet,hid){
     const dt=s.dt
     if(mode==='gone'){
-     near=99;root.visible=false;set('hiss',0)
+     near=99;root.visible=false;set('hiss',0);set('roar',0)
      if((timer-=dt)<=0&&!place(clock>1))timer=2
      return
     }
-    const y=ground(x,z);aim(x,y+1.45,z);near=eye.d
-    const pan=eye.pan,lit=eye.lit&&near<W.beamRange&&!burnMode
+    aim(x,ground(x,z)+1.45,z);near=max(.01,eye.d)
+    const pan=eye.pan,hunting=mode==='wind'||mode==='charge'
+    const lit=eye.lit&&near<W.beamRange&&!burnMode
     root.visible=!burnMode||near>26 // in the Burn it is only ever a distant figure
-    let going=0,energy=1
+    let going=0,energy=1,roar=0
 
-    if(mode==='wave'){
-     if(lit){held+=dt;energy=max(.12,1-held/W.hold)}else held=max(0,held-dt*1.5)
+    if(mode==='wave'||hunting){
+     // In the beam it must stop, and stopping is what ends it.
+     if(lit){held+=dt;energy=max(.12,1-held/W.hold);if(hunting)threat(.6)}else held=max(0,held-dt*1.5)
      if(held>=min(W.holdMax,W.hold+erased*W.holdStep)){mode='point';timer=W.point;heat=0}
+    }
+    if(mode==='wave'){
      if(!burnMode&&clock>TUNE.grace&&(clock>W.wake||near<W.wakeNear))woke=true
      // It jogs to whoever came to help, in bouts: a chase, then a while of only waving.
      if(woke&&(chased+=dt)>W.chase+W.tire)chased=0
      if(woke&&chased<W.chase&&!lit&&!quiet&&near>W.stand){
-      going=W.slow+(W.fast-W.slow)*clamp((clock-W.wake)/90)
-      if(v>1)going=min(going,v*.85) // walking away always works, even where space is stretched
-      const k=going*dt/near,nx=x+(player.x-x)*k,nz=z+(player.z-z)*k
-      if(dry(nx,nz)){x=nx;z=nz}else going=0
-      for(let i=0;i<blockers.length;i++){
-       const b=blockers[i],ox=x-b[0],oz=z-b[1],d=hypot(ox,oz),r=b[2]+.35
-       if(d<r&&d>.001){ // slide round it, always the same way
-        x=b[0]+ox/d*r-oz/d*going*dt*.8;z=b[1]+oz/d*r+ox/d*going*dt*.8
-       }
-      }
+      const top=W.slow+(W.fast-W.slow)*clamp((clock-W.wake)/90)
+      going=go(v>1?min(top,v*.85):top,dt) // at a jog, walking away always works
      }
-     // The harm. Nothing accumulates while it is held in the beam.
+     // Dark, and close enough: it comes for you.
+     if(armed&&!quiet&&!torch.visible&&near<W.reach){
+      mode='wind';tell=heat=0;ctx.say('It has stopped waving. LIGHT. PUT THE LIGHT ON IT.')
+     }
+     // Torch on but elsewhere: standing near it still burns.
      hush-=dt
-     if(armed&&!lit&&!hid&&near<W.near){
-      heat+=dt*(torch.visible?W.torchOn:1);threat(.35+.65*heat/W.ash)
+     if(armed&&torch.visible&&!lit&&!hid&&near<W.near){
+      heat+=dt;threat(.35+.65*heat/W.ash)
       if(said<1){said=1;if(hush<=0)ctx.say('Too warm. It burns brighter than I do.')}
       if(said<2&&heat>W.ash*.35){said=2;hush=20;ctx.say('My sleeves are ash. Back away, or light its face.')}
       if(heat>=W.ash){heat=0;ctx.kill('I let it stand near me. The light would have stopped it.');return}
      }else{heat=max(0,heat-dt*W.cool);if(!heat)said=0}
+    }else if(hunting){
+     if(hid||quiet||tell>W.wind+W.chargeTime)calm()
+     else if(!lit){
+      tell+=dt;threat(.6+.4*clamp(tell/W.wind))
+      if(mode==='wind'){roar=tell<.35?0:.25+.4*clamp(tell/W.wind);if(tell>=W.wind)mode='charge'}
+      else{
+       roar=.8;energy=2
+       const speed=min(W.charge,3+W.accel*(tell-W.wind))
+       if(near>W.grab*.85)going=go(speed,dt)
+       // Contact kills, but never sooner than the full warning.
+       if(near<W.grab&&tell>=W.warning&&armed){calm();ctx.kill('It takes whatever is dark. The torch would have stopped it.');return}
+      }
+     }
     }else{
      timer-=dt
-     if(mode==='point'&&timer<=0){mode='ash';timer=W.crumble;ctx.say('It thought I had come to help.')}
-     else if(mode==='ash'){
-      const k=clamp(timer/W.crumble);root.scale.set(1+.35*(1-k),max(.02,k*k),1+.35*(1-k))
-      if(timer<=0){mode='gone';timer=W.back;erased++;root.scale.set(1,1,1);root.visible=false;return}
-     }
+     if(mode==='point'&&timer<=0){mode='lunge';timer=W.lunge;ctx.say('It thought I had come to help.')}
+     else if(mode==='lunge'){ // one last stride, and it stops short
+      if(near>1.8)going=go(min(26,(near-1.7)/max(dt,.05)),dt)
+      roar=.9;energy=2;threat(1)
+      if(timer<=0){mode='ash';timer=W.burst;body.visible=false;hit('slap',.7,pan,.12);knock(38,.8,pan)}
+     }else if(mode==='ash'&&timer<=0){mode='gone';timer=W.back;erased++;body.visible=true;root.visible=false;return}
     }
 
-    const still=mode!=='wave'
-    pose(dt,energy,still)
-    const run=going?sin(phase*9):0
-    legs[0].rotation.x=run*.7;legs[1].rotation.x=-run*.7
-    root.position.set(x,ground(x,z)+abs(run)*.06,z)
+    pose(dt,energy)
+    const fast=mode==='charge'||mode==='lunge',run=going?sin(phase*(fast?7:9)):0
+    legs[0].rotation.x=run*(fast?1.1:.7);legs[1].rotation.x=-run*(fast?1.1:.7)
+    root.position.set(x,ground(x,z)+abs(run)*(fast?.13:.06),z)
     root.rotation.y=atan2(player.x-x,player.z-z)
-    root.rotation.z=still?0:.07*sin(phase*5.6)
-    steamMat.opacity=mode==='ash'?.45:.26*energy*clamp((40-near)/20)
-    for(let i=0;i<N;i++){
-     const t=(s.elapsed*.55+i*.381966)%1,a=i*i*2.4+t*1.3,r=.06+(.25+.35*(i%5)/4)*t
-     puff[i*3]=cos(a)*r;puff[i*3+1]=1.6+1.5*t;puff[i*3+2]=sin(a)*r
+    body.rotation.z=mode==='wave'?.07*sin(phase*5.6):fast?.12*run:0
+    body.rotation.x+=((fast?.38:0)-body.rotation.x)*ease(8,dt)
+    if(mode==='ash'){ // it bursts; nothing is left standing
+     const t=1-timer/W.burst,r=1-(1-t)**3
+     steamMat.color.setHex(0x3a3733);steamMat.opacity=.8*(1-t)
+     for(let i=0;i<N;i++){
+      const a=i*2.399,h=(i%9)/8
+      puff[i*3]=cos(a)*r*(.6+2.2*(i%4)/3);puff[i*3+1]=max(.05,.5+1.3*h+r*(1.6*h-.2)-1.1*t*t);puff[i*3+2]=sin(a)*r*(.6+2.2*(i%4)/3)
+     }
+    }else{
+     steamMat.color.setHex(0xc9d2d0);steamMat.opacity=(fast?.45:.26*energy)*clamp((40-near)/20)
+     for(let i=0;i<N;i++){
+      const t=(s.elapsed*.55+i*.381966)%1,a=i*i*2.4+t*1.3,r=.06+(.25+.35*(i%5)/4)*t
+      puff[i*3]=cos(a)*r;puff[i*3+1]=1.6+1.5*t;puff[i*3+2]=sin(a)*r
+     }
     }
     puffGeo.attributes.position.needsUpdate=true
-    // Wet cloth slapping, then none.
-    const beat=floor(phase*(near<14?5.2:1.8))
-    if(!still&&beat!==lastBeat&&root.visible)hit('slap',(near<14?.2:.12)*clamp(1-near/60)**1.6*(.7+.3*random()),pan,.045)
+    // Wet cloth slapping; then none, which is the warning; then heavy feet.
+    const beat=floor(phase*(fast?2.2:near<14?5.2:1.8))
+    if(beat!==lastBeat&&root.visible){
+     if(mode==='wave')hit('slap',(near<14?.2:.12)*clamp(1-near/60)**1.6*(.7+.3*random()),pan,.045)
+     else if(going&&mode==='charge')knock(46,.85*clamp(1.1-near/22),pan)
+    }
     lastBeat=beat
-    set('hiss',still||burnMode?0:.012*clamp(1-near/14)+.09*heat/W.ash,pan*.6)
+    set('hiss',mode!=='wave'||burnMode?0:.012*clamp(1-near/14)+.09*heat/W.ash,pan*.6)
+    set('roar',roar,pan*.7)
    }
   }
  })()
 
  // ======================================================= 2. THE BATHERS
- // Nine cut-outs in the surf. Their gaze is all that keeps you here. While you
- // are on their beach, at least one open-eyed Bather must be in frame. Eyes
- // close one at a time; the torch opens them. Unwatched, some are simply gone.
- const bathers=(()=>{
+ // Nine cut-outs. They wait in the western surf, and later they come and stand
+ // behind you. Keep one open-eyed Bather in frame. They never move while
+ // watched; every moment that none of them is, all nine are nearer. Eyes close
+ // one at a time and the torch opens them. Meet their gaze long enough and
+ // they are satisfied; or back out of range without looking away.
+ //
+ // MESH (restyle here). Must return nine {m,face(lid)}: m is an Object3D with
+ // its origin at the feet and its front toward +Z; lid is 0 open, 1 half, 2 shut.
+ function buildBathers(){
   const mats=[]
   function paint(kind,lid){
    const mk=()=>{const c=document.createElement('canvas');c.width=128;c.height=256;return c}
@@ -264,77 +323,106 @@ export function create(ctx){
    const tex=k=>{const t=new T.CanvasTexture(k);t.colorSpace=T.SRGBColorSpace;return t}
    return lambert(0xffffff,{map:tex(c),emissive:0xffffff,emissiveMap:tex(e),alphaTest:.5,side:T.DoubleSide})
   }
-  const geo=new T.PlaneGeometry(.96,1.92).translate(0,.96,0),list=[]
-  if(!burnMode){
-   for(let k=0;k<3;k++)mats.push([0,1,2].map(l=>paint(k,l))) // open, drooping, shut
-   for(let i=0;i<9;i++){ // west shore, walking out until waist deep
-    const z=8.6+i*1.75+.5*sin(i*4.1),depth=-.72-.16*sin(i*2.7)
-    let x=-20;while(x>-60&&ground(x,z)>depth)x-=.1
-    const m=add(scene,geo,mats[i%3][0],x,ground(x,z),z)
-    m.scale.set(i%2?1:-1,.93+.035*(i*5%4),1)
-    list.push({m,kind:i%3,lid:0,wake:0,gone:false})
-   }
+  const geo=new T.PlaneGeometry(.96,1.92).translate(0,.96,0),out=[]
+  for(let k=0;k<3;k++)mats.push([0,1,2].map(l=>paint(k,l)))
+  for(let i=0;i<9;i++){
+   const m=add(scene,geo,mats[i%3][0]);m.scale.set(i%2?1:-1,.93+.035*(i*5%4),1)
+   out.push({m,face:l=>{m.material=mats[i%3][l]}})
   }
-  let on=false,away=0,said=0,closeT=0,goneT=0,sawAll=false,count=9
-  const lid=(b,l)=>{if(b.lid!==l){b.lid=l;b.m.material=mats[b.kind][l]}}
-  function reset(){on=false;away=said=closeT=goneT=0;sawAll=false;for(const b of list){b.gone=false;b.m.visible=true;b.wake=0;lid(b,0)}}
+  return out
+ }
+ const bathers=(()=>{
+  const list=[]
+  if(!burnMode)buildBathers().forEach((b,i)=>{ // west shore, walking out until waist deep
+   const z=8.6+i*1.75+.5*sin(i*4.1),depth=-.72-.16*sin(i*2.7)
+   let x=-20;while(x>-92&&ground(x,z)>depth)x-=.1
+   list.push({...b,hx:x,hz:z,lid:0,wake:0,d:99,seen:false})
+  })
+  let on=false,away=0,said=0,closeT=0,stepT=0,met=0,rest=0,visit=0,out=false,pulse=0
+  const lid=(b,l)=>{if(b.lid!==l){b.lid=l;b.face(l)}}
+  const stand=(b,x,z)=>{const p=b.m.position;p.set(x,ground(x,z),z);b.m.rotation.y=atan2(player.x-x,player.z-z)}
+  function home(){out=false;for(const b of list){lid(b,0);b.wake=0;b.m.visible=true;stand(b,b.hx,b.hz)}}
+  const done=t=>{on=false;away=said=met=stepT=closeT=0;rest=t;visit=max(visit,t)}
+  // Unwatched: come and stand in an arc behind the player.
+  function arrive(){
+   const a0=atan2(sy,cy)
+   for(let i=0;i<9;i++){
+    const a=a0+(i-4)*.25,r=B.arc+(i*5%3)
+    if(ground(player.x+sin(a)*r,player.z+cos(a)*r)<-1.2)return false
+   }
+   for(let i=0;i<9;i++){const a=a0+(i-4)*.25,r=B.arc+(i*5%3),b=list[i];lid(b,0);stand(b,player.x+sin(a)*r,player.z+cos(a)*r)}
+   return true
+  }
+  // One pace nearer, for each one that is off screen and would stay so.
+  function advance(){
+   for(let i=0;i<9;i++){
+    const b=list[i],p=b.m.position
+    if(b.seen||b.d<=B.touch)continue
+    const k=max(B.touch,b.d*B.pace)/b.d,x=player.x+(p.x-player.x)*k,z=player.z+(p.z-player.z)*k
+    if(!aim(x,ground(x,z)+1.65,z).seen)stand(b,x,z)
+   }
+   out=true
+  }
   return {
-   reset,hide(){on=false;away=0;for(const b of list)b.m.visible=false},
-   get on(){return on},get away(){return away},list,
-   update(s){
+   reset(){done(0);visit=B.visit;home()},
+   hide(){on=false;away=0;for(const b of list)b.m.visible=false},
+   get on(){return on},get away(){return away},get out(){return out},get met(){return met},get nearest(){return min(...list.map(b=>b.d))},list,
+   update(s,busy){
     if(!list.length)return
-    const dt=s.dt;let nearest=99,held=false,awake=0,anySeen=false,pan=0;count=0
+    const dt=s.dt;let nearest=99,held=false,awake=0,anySeen=false,pan=0
     for(let i=0;i<9;i++){
      const b=list[i],p=b.m.position
-     if(b.gone)continue
-     count++;aim(p.x,p.y+1.65,p.z)
+     aim(p.x,p.y+1.65,p.z);b.d=eye.d;b.seen=eye.seen
      if(eye.d<nearest){nearest=eye.d;pan=eye.pan}
-     // They turn to face you, but only ever while you are not looking.
      if(!eye.seen)b.m.rotation.y=atan2(player.x-p.x,player.z-p.z)
      else{anySeen=true
       if(b.lid&&eye.lit&&eye.d<28){if((b.wake+=dt)>B.wake){b.wake=0;lid(b,0);closeT=0}}else b.wake=0
      }
      if(b.lid<2){awake++;if(eye.seen)held=true}
     }
-    const was=on;on=s.loc!==1&&nearest<(on?B.leave:B.enter)
+    rest-=dt;visit-=dt
+    let came=false
+    if(!on&&visit<=0&&armed&&!busy&&s.loc!==1&&!anySeen){
+     if(arrive()){came=out=true;nearest=B.arc}else visit=3
+    }
+    const was=on;on=came||(s.loc!==1&&rest<=0&&nearest<(on?B.leave:B.enter))
     if(!on){
-     if(was)away=said=goneT=0
-     // Off their beach and unobserved, they are nine again.
-     if(!anySeen&&(count<9||awake<9))for(const b of list){b.gone=false;b.m.visible=true;lid(b,0)}
+     if(was)done(B.rest)
+     if(!anySeen&&(out||awake<9))home() // nobody is looking: they were never here
      set('surf',.05*clamp(1-(nearest-B.leave)/20),pan);set('thin',0);return
     }
-    if(!sawAll){sawAll=true;ctx.say('Nine people in the water. All looking at me.')}
+    if(!was){
+     away=came?-B.notice:0
+     ctx.say(came?'The sea has stopped. Someone is standing behind me.':'Nine people in the water. All looking at me.')
+     if(came)knock(52,.6,0)
+    }
 
     // One pair of eyes closes at a time. The last one droops first.
-    if(armed&&awake&&(closeT+=dt)>B.close){
+    if(armed&&awake&&held&&(closeT+=dt)>B.close){
      let n=floor(random()*awake)
-     for(let i=0;i<9;i++){const b=list[i];if(b.gone||b.lid>1||n-->0)continue
+     for(let i=0;i<9;i++){const b=list[i];if(b.lid>1||n-->0)continue
       if(awake===1&&b.lid===0)lid(b,1);else lid(b,2)
       break
      }
      closeT=0;if(awake===1)ctx.say('Stay awake. The light. Look at the light.')
     }
-    if(held||!armed){away=max(0,away-dt*B.recover);if(away<.2)said=0;goneT=0}
-    else{
-     away+=dt
-     if(said<1&&away>B.warn){said=1;ctx.say(awake?'I turned away, and the sea stopped. Look at them.':'They all closed their eyes. Light wakes them.')}
-     if(said<2&&away>B.last){said=2;ctx.say(awake?'I cannot see my hands. LOOK BACK AT THEM.':'I cannot see my hands. LIGHT THEIR FACES.')}
-     // Not nearer. Gone. Sleepers go first, and two always remain.
-     if(away>B.warn&&!anySeen&&(goneT+=dt)>B.vanish&&count>B.keep){
-      goneT=0;let pick=null
-      for(let i=0;i<9;i++){const b=list[i];if(!b.gone&&(!pick||b.lid>pick.lid))pick=b}
-      pick.gone=true;pick.m.visible=false
-     }
-     if(away>=B.kill){away=0;on=false;ctx.kill(awake?'I looked away from them.':'I let them all fall asleep.');return}
+    if(held||!armed){
+     away=max(0,away-dt*B.recover);if(away<.2)said=0
+     if(armed&&(met+=dt)>B.gaze){ctx.say('They have seen enough of me.');done(B.rest);return}
+    }else{
+     const a=away;away+=dt
+     if(said<1&&away>B.warn){said=1;ctx.say(awake?'They come closer when I look away. LOOK AT THEM.':'They all closed their eyes. Light wakes them.')}
+     if(said<2&&away>B.last){said=2;ctx.say(awake?'I can hear the water running off them. TURN ROUND.':'I cannot see my hands. LIGHT THEIR FACES.')}
+     if(away>B.warn&&(a<=B.warn||(stepT+=dt)>B.every)){stepT=0;advance();hit('slap',.2+.35*clamp(away/B.kill),pan,.07)} // wet feet
+     if(away>=B.kill){done(B.rest);ctx.kill(awake?'I looked away from them.':'I let them all fall asleep.');return}
     }
     // The surf loses a layer per closed pair, and stops when nobody is looking.
     const fear=clamp((away-B.warn)/(B.kill-B.warn))
-    if(away>B.warn)threat(.3+.7*fear)
-    set('surf',away>.6?0:.015+.1*awake/9,pan)
-    if(set('thin',away>B.warn?.012+.05*fear:0,pan))au.thinF.setTargetAtTime(610+180*fear,au.c.currentTime,.2)
-    if(away>B.warn){const rate=1.1+1.5*fear,b=floor(s.elapsed*rate);if(b!==this.pulse){this.pulse=b;knock(58,.3+.25*fear,0)}}
-   },
-   pulse:0
+    threat(held?.25:.35+.65*fear)
+    set('surf',away>.5||away<0?0:.015+.1*awake/9,pan)
+    if(set('thin',away>B.warn?.015+.07*fear:0,pan))au.thinF.setTargetAtTime(610+240*fear,au.c.currentTime,.2)
+    if(away>B.warn){const b=floor(s.elapsed*(1.2+1.8*fear));if(b!==pulse){pulse=b;knock(58,.35+.35*fear,0)}}
+   }
   }
  })()
 
@@ -342,8 +430,12 @@ export function create(ctx){
  // Chases from in front: it stands where your present path ends. Walk at it
  // and it counts your steps aloud. From the fifth knock, turn sharply: its
  // place was certain, yours was not, so it is erased. The seventh step is its.
- // Turn too early and it is already on the new path. Stop, and it walks.
- const usher=(()=>{
+ // Turn too early and it is already on the new path, nearer. Stop, and it comes
+ // to you, slowly and then not slowly.
+ //
+ // MESH (restyle here). Must return root (origin at the feet, front +Z, about
+ // 2.6 tall) and arm, a group at the shoulder whose arm points along +X.
+ function buildUsher(){
   const root=new T.Group();scene.add(root);root.visible=false
   const cloth=lambert(0x8f9a96,{side:T.DoubleSide}),pale=lambert(0xa9aca2)
   const prof=[[.02,2.62],[.13,2.58],[.19,2.44],[.17,2.27],[.2,2.14],[.36,2.0],[.37,1.6],[.34,1.1],[.42,.5],[.56,.02]]
@@ -360,14 +452,17 @@ export function create(ctx){
   add(arm,new T.TubeGeometry(new T.CatmullRomCurve3([v3(-.1,0,0),v3(.5,-.1,.1),v3(1.05,-.02,.28),v3(1.55,.05,.34)]),20,.045,7),pale)
   const finger=new T.ConeGeometry(.018,.34,5).rotateZ(-PI/2).translate(.16,0,0)
   for(let i=0;i<4;i++)add(arm,finger,pale,1.53,.05-.012*i,.3+.03*i).rotation.y=.35-.24*i
-
-  let on=false,x=0,z=0,warn=0,steps=0,rise=0,off=0,idle=0,life=0,rest=U.first,steady=0,fade=0,said=0
+  return {root,arm}
+ }
+ const usher=(()=>{
+  const {root,arm}=buildUsher()
+  let on=false,x=0,z=0,warn=0,steps=0,rise=0,off=0,idle=0,pace=0,life=0,rest=U.first,steady=0,fade=0,said=0
   const gapNow=()=>U.touch+v*(U.warn-warn)
-  function place(gap){
+  function place(gap,known=0){
    const ux=vx/v,uz=vz/v
    for(let g=gap;g>=U.minGap;g-=1.5){
     const a=player.x+ux*g,b=player.z+uz*g
-    if(open(a,b)){x=a;z=b;warn=steps=rise=off=idle=0;return true}
+    if(open(a,b)){x=a;z=b;warn=known;steps=rise=off=idle=0;return true}
    }
    return false
   }
@@ -401,16 +496,22 @@ export function create(ctx){
     if(moving&&warn>1&&steps>=U.turnFrom&&d>U.touch&&(dot<0||sine>U.turnSin)){
      knock(44,.5,0);ctx.say('It was certain of me. I turned.');return leave(U.erased)
     }
-    if(coming||(walking&&d<11))warn+=dt
+    if(coming||walking)warn+=dt
     // Give the player their full warning: a runner sees it recede.
     if(coming&&warn<U.warn&&d<gapNow()){
      const g=gapNow(),nx=player.x+dx/d*g,nz=player.z+dz/d*g
      if(dry(nx,nz)){x=nx;z=nz;d=g}
     }
-    if(walking&&d>.3){const k=U.walk*dt/d;x-=dx*k;z-=dz*k;d-=U.walk*dt}
+    pace=walking?min(U.rush,U.walk+U.accel*(idle-U.idle)):0
+    if(walking&&d>.9){const k=pace*dt/d;x-=dx*k;z-=dz*k;d-=pace*dt}
     // Turned early, or walked off: it is already down the new path, closer.
     off=moving&&(dot<=0||sine*d>U.miss)?off+dt:0
-    if(off>U.lost){if(!place(max(d*U.shrink,U.touch+v*U.warn)))return leave(12);knock(70,.25,0);return}
+    // It remembers the warning already given, so each early turn leaves less time.
+    if(off>U.lost){
+     const known=min(warn*.6,U.keep)
+     if(!place(max(U.minGap,min(d*U.shrink,U.touch+v*(U.warn-known))),known))return leave(12)
+     said=max(said,1);knock(70,.45,0);ctx.say('It is already where I turned. Nearer.');return
+    }
 
     aim(x,ground(x,z)+2.2,z)
     if(said<1&&(coming||walking)){said=1;ctx.say('Someone is standing exactly where I am going.')}
@@ -419,7 +520,7 @@ export function create(ctx){
     if(n>steps&&n<7){steps=n;knock(88+17*n,.26+.05*n,eye.pan)}
     if(d<=U.touch){
      if(warn>=U.warn&&armed){leave(U.rest);ctx.kill('I arrived where it expected me. Turn on the sixth knock.');return}
-     if(warn<U.warn)return leave(8) // not warned enough: it lets this one go
+     if(warn<U.warn){if(moving)return leave(8);d=U.touch} // not warned enough: it waits, arm out
     }
 
     root.visible=true;fade=1
@@ -428,9 +529,9 @@ export function create(ctx){
     const k=ease(3,dt)
     arm.rotation.z+=((walking?-1.35:0)-arm.rotation.z)*k
     arm.rotation.y+=((steps>4?-1:0)-arm.rotation.y)*k // at the end the arm swings in to fold round you
-    root.rotation.z=walking?.045*sin(s.elapsed*3.2):0
+    root.rotation.z=walking?.045*sin(s.elapsed*(2.2+pace)):0
     threat(.25+.75*clamp(1-d/16))
-    set('sub',.05+.2*clamp(1-d/20),0)
+    set('sub',.07+.3*clamp(1-d/20),0)
    }
   }
  })()
@@ -460,7 +561,7 @@ export function create(ctx){
    if(hypot(mx,mz)<2&&s.dt>0){vx+=(mx/s.dt-vx)*k;vz+=(mz/s.dt-vz)*k}else vx=vz=0
    v=hypot(vx,vz)
    // One hunter at a time: the others hold back rather than overlap unfairly.
-   bathers.update(s)
+   bathers.update(s,usher.on||waver.near<16)
    // Hiding works on the two that hunt. It cannot work on the Bathers: being seen is the point.
    const hid=sheltered()
    waver.update(s,bathers.on||usher.on||hid,hid)
