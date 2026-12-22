@@ -316,11 +316,11 @@ export function create(ctx){
   }
   P.done();P.block(0,0,1.02)
   const n=32,data=new Uint8Array(n*n*4).fill(255)
-  for(let i=0;i<n*n;i++){const d=hypot(i%n-15.5,floor(i/n)-15.5)/15.5;data[4*i+3]=255*clamp(max(0,1-d)**2.4*.8+(d<.13?1:0))}
+  for(let i=0;i<n*n;i++){const d=hypot(i%n-15.5,floor(i/n)-15.5)/15.5;data[4*i+3]=255*clamp(max(0,1-d)**2.4*.75+clamp((.2-d)*12))}
   const dot=new T.DataTexture(data,n,n);dot.magFilter=dot.minFilter=T.LinearFilter;dot.needsUpdate=true
   // Outside the fog, so it can be steered by from anywhere.
-  lamp.mat=new T.SpriteMaterial({map:dot,color:0xff2a18,transparent:true,depthWrite:false,fog:false,blending:T.AdditiveBlending,opacity:.05})
-  const s=new T.Sprite(lamp.mat);s.scale.setScalar(6);s.position.set(P.X,P.Y+top+.2,P.Z);scene.add(s)
+  lamp.mat=new T.SpriteMaterial({map:dot,color:0xff2a18,transparent:true,depthWrite:false,fog:false,opacity:.05})
+  const s=new T.Sprite(lamp.mat);s.scale.setScalar(9);s.position.set(P.X,P.Y+top+.2,P.Z);scene.add(s)
  }
 
  // --- 4. Drystone walls: chest to head high, a way through every few metres.
@@ -464,7 +464,8 @@ export function create(ctx){
      float a=max(dot(d.xz,d.xz),1e-5),b=dot(p,d.xz),t=(-b+sqrt(max(0.,b*b-a*(dot(p,p)-.66))))/a;
      float deep=-t*d.y;vec2 h=p+d.xz*t;
      float course=smoothstep(.0,.12,abs(fract(deep*3.6)-.5))*(.7+.3*sin(floor(deep*3.6)*7.+floor(atan(h.y,h.x)*3.)*5.));
-     vec3 c=vec3(.17,.18,.165)*course*exp(-deep*.75)*(.16+lit);
+     float joint=smoothstep(.0,.05,abs(fract(atan(h.y,h.x)*3.+.5*floor(deep*3.6+.5))-.5));
+     vec3 c=vec3(.075,.08,.072)*course*(.4+.6*joint)*exp(-deep*1.05)*(.2+lit);
      c=deep>7.?vec3(0.):c+vec3(.0035,.0045,.005);
      gl_FragColor=vec4(c,1.);
      #include <colorspace_fragment>

@@ -6,6 +6,7 @@
 // Only a tree or the deep pit can kill, never before ctx.shared.safeUntil.
 // On the #burn level this module does nothing at all.
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import * as sites from './places.js'
 const {sin,cos,hypot,atan,atan2,tan,asin,acos,PI,max,min,abs,floor,random,sqrt}=Math,TAU=2*PI,DEG=PI/180
 
 // Everything worth tuning. Seconds, metres, metres per second, degrees where named so.
@@ -23,9 +24,10 @@ export const TUNE={
   list:[{kind:'light',x:-13,z:13,r:5,rain:.12},{kind:'heavy',x:12,z:12,r:4.5,rain:1},{kind:'still',x:-17,z:-14,r:5.5,rain:0},
    {kind:'slide',x:22,z:32,r:6,rain:.12},{kind:'reverse',x:17,z:-22,r:5,rain:.25}]},
  prints:{keep:18,every:.72,pace:.24,fade:2.6,rest:1.4},
- // Placed by other hands after us: picture frames, signs, props, the tide pool. [x,z,r]
- keepOff:[[-15,22,3],[13,21,2.5],[24,-12,3],[-5,-38,5.5],[27,-26,2],[9,26,1.5],[-19,-20,1.5],[30,-4,1.5],[-11,28,1.5],
-  [31,14,1.4],[13,-27,1.7],[-12,11,1.8],[-15,-12,2.5],[18,12,2.5],[-7,17,1.5],[1.25,19,5.5],[1.25,27.5,5.5]]
+ // Things placed after us: the drowned and the coral of island.js, anomalies.js anchors, the tide pool. [x,z,r]
+ keepOff:[[-17,6,1.6],[-21,-2,1.6],[16,3,1.2],[9.2,-10,1.4],[7.4,6,1],[14,1.4,1.5],[18,3.8,1.5],[22,-9,1.5],[31,13,1.5],
+  [-15.2,7.9,1.5],[-19.8,-1.9,1.5],[-25,-5.1,1.5],[-21,15.5,1.5],[-10,31,1.5],[-4,-21,1.5],[14,-28,1.5],[9,36,1.5],[-27,20,1.5],[28,21,1.5],[-18,-17,1.5],[.4,39,1.5],[-1.8,10.1,1.5],
+  [-14,14,2.6],[24,14,2.3],[16,43,1.2],[28,-34,1.5],[-34,16,1.6],[32,-10,2.6],[-5,53,3],[-10,1,1.2],[1.25,19,5.5],[1.25,27.5,5.5]]
 }
 const clamp=(x,a=0,b=1)=>max(a,min(x,b))
 const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a));return t*t*(3-2*t)}
@@ -72,6 +74,7 @@ export function create(ctx){
  function room(x,z,r,low=.9,skip){                      // open, level, dry, and nobody else's
   if(ground(x,z)<low||solid(x,z,r,skip))return false
   for(const [a,b,c] of TUNE.keepOff)if(hypot(x-a,z-b)<r+c)return false
+  for(const q of sites.PLACES??[])if(hypot(x-q.x,z-q.z)<r+(q.r||3))return false
   for(const h of ctx.shared?.hides||[])if(hypot(x-h.x,z-h.z)<r+h.r)return false
   for(let a=x-r;a<=x+r;a+=.5)for(let b=z-r;b<=z+r;b+=.5)if(hypot(a-x,b-z)<=r&&stony.has(cell(a,b)))return false
   let lo=9,hi=-9
@@ -417,6 +420,9 @@ export function create(ctx){
    if(!best)break
    best.y=ground(best.x,best.z);best.R=best.r*1.11;list.push(best)
   }
+  // The modules created after this one look for clear ground in ctx.blockers. Hold the mouths there
+  // until the first frame, so nobody stands a prop over a hole; after that a pit blocks nothing.
+  const holds=list.map(p=>[p.x,p.z,p.r+1])
   // Where each one lets you out: beside its mouth, on dry open ground.
   for(const p of list){
    p.out=[p.x+p.r+.75,p.z]
@@ -425,6 +431,7 @@ export function create(ctx){
     if(ground(x,z)>.5&&!solid(x,z,.4)){p.out=[x,z];break}
    }
   }
+  blockers.push(...holds)
   // Clear the island's own pebbles and grass from the openings.
   if(rockMesh){
    const a=rockMesh.geometry.attributes.position;let hit=false
@@ -520,13 +527,16 @@ export function create(ctx){
    rims.push(patch(p,lips.map(([d,h])=>[a=>edge(p,a)+d*(1+.25*sin(5*a+p.r*7)),a=>h>.04?.035+(h-.03)*lump(a):h]),
     (j,a,x,z)=>{const k=lips[j][2]*clamp(ground(x,z)*.62,.34,1)*(.8+.16*sin(17*a+j*3));return [k*.84,k*.86,k*.8]}))
    for(let i=0,n=9+floor(p.r*5);i<n;i++){                // stones turned out of the hole
-    const r=.05+rnd()**2.4*.27,a=rnd()*TAU,d=edge(p,a)+.02+r*.55+rnd()**2*.9,x=p.x+d*cos(a),z=p.z+d*sin(a)
+    const r=.045+rnd()**2.2*.2,a=rnd()*TAU,d=edge(p,a)+.02+r*.55+rnd()**2*.9,x=p.x+d*cos(a),z=p.z+d*sin(a)
     const g=new T.IcosahedronGeometry(r,2),v=g.attributes.position
     for(let k=0;k<v.count;k++){
      const X=v.getX(k),Y=v.getY(k),Z=v.getZ(k),w=1+.13*sin(4*X/r+z)*cos(4*Z/r+x)+.055*sin(10*Y/r+x)
      v.setXYZ(k,w*X,w*Y*.67,w*Z*.86)
     }
-    g.computeVertexNormals();g.rotateX((rnd()-.5)*.8).rotateY(rnd()*6).translate(x,ground(x,z)+.03+r*.2,z);stones.push(g)
+    g.computeVertexNormals();                              // then round off the facets by three quarters
+    const nm=g.attributes.normal,q=V(),f=V()
+    for(let k=0;k<v.count;k++){q.fromBufferAttribute(v,k).normalize();f.fromBufferAttribute(nm,k).lerp(q,.75).normalize();nm.setXYZ(k,f.x,f.y,f.z)}
+    g.rotateX((rnd()-.5)*.8).rotateY(rnd()*6).translate(x,ground(x,z)+.03+r*.2,z);stones.push(g)
    }
   }
   const add=(g,m)=>{if(!g.length)return null;const o=new T.Mesh(mergeGeometries(g),m);o.receiveShadow=true;scene.add(o);return o}
@@ -548,6 +558,7 @@ export function create(ctx){
    if(scene.fog){L.uHaze.value=scene.fog.color;L.uFog.value=scene.fog.density||0}
   }
   return {list,get deep(){return deep},get to(){return to},get mode(){return mode},get fade(){return fade},get heard(){return heard},
+   release(){for(const h of holds.splice(0)){const i=blockers.indexOf(h);if(i>=0)blockers.splice(i,1)}},
    near(x,z){let d=99;for(const p of list)d=min(d,hypot(x-p.x,z-p.z)-p.r);return d},
    // Fixed for the take: one has no bottom, the rest form a single ring of one-way tunnels.
    reset(){
@@ -768,6 +779,7 @@ export function create(ctx){
   parts:{lighthouse,forest,pits,pockets,sees,seesTower}, // for debugging and tests
   update(s){
    aim(s)
+   if(take===null)pits.release()
    if(s.take!==take){
     take=s.take;since=0
     lighthouse.reset(s);forest.reset(s);pits.reset(s);pockets.reset(s)
