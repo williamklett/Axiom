@@ -576,7 +576,7 @@ function move(dt){
  look((key('ArrowRight')-key('ArrowLeft'))*720*dt,(key('ArrowDown')-key('ArrowUp'))*660*dt)
  if(top)return
  const dir=V(key('KeyD')-key('KeyA'),0,key('KeyS')-key('KeyW')).normalize().applyAxisAngle(V(0,1,0),yaw)
- const step=dt*(key('ShiftLeft')||key('ShiftRight')?7:3.9)
+ const step=dt*(key('ShiftLeft')||key('ShiftRight')?7:3.9)*horror.pace(player.x,player.z,dir.x,dir.z)
  const px=player.x,pz=player.z
  function clear(x,z){return ground(x,z)>.04&&!blockers.some(([a,b,r])=>hypot(x-a,z-b)<r+.24)}
  if(clear(player.x+dir.x*step,player.z))player.x+=dir.x*step

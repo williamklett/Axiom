@@ -26,14 +26,21 @@
 import * as entities from './entities.js'
 import * as anomalies from './anomalies.js'
 import * as tape from './tape.js'
+import * as space from './space.js'
 
 export function initHorror(ctx){
  const live=[]
- for(const [name,mod] of Object.entries({entities,anomalies,tape})){
+ for(const [name,mod] of Object.entries({entities,anomalies,tape,space})){
   try{live.push({name,inst:mod.create(ctx)})}
   catch(e){console.warn('horror/'+name+' failed to start',e)}
  }
- return {update(s){
+ // pace(): speed multiplier for a step from (x,z) in unit direction (dx,dz).
+ // island.js multiplies the player's step by it, so space can stretch.
+ const warp=live.find(m=>m.name==='space')
+ return {pace(x,z,dx,dz){
+  if(!warp||warp.off||!warp.inst.pace)return 1
+  try{const k=warp.inst.pace(x,z,dx,dz);return k>.05&&k<4?k:1}catch(e){warp.off=true;return 1}
+ },update(s){
   for(const m of live){
    if(m.off)continue
    try{m.inst.update(s)}catch(e){m.off=true;console.warn('horror/'+m.name+' switched off',e)}
