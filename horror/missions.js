@@ -276,7 +276,7 @@ export function create(ctx){
 
  // Capture phase: island.js also uses E at the tower door, and must not see a key spent here.
  addEventListener('keydown',e=>{
-  if(!s||menu?.open||e.ctrlKey||e.altKey||e.metaKey)return
+  if(ctx.inStack?.()||!s||menu?.open||e.ctrlKey||e.altKey||e.metaKey)return
   if(act===4){
    if(e.code==='Escape'||e.code==='KeyM')return
    e.preventDefault();e.stopPropagation()

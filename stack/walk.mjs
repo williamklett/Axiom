@@ -15,10 +15,14 @@ export function advance(p,walls,dt,yaw,x,z,fast){
  const k=1-Math.exp(-dt*10)
  p.vx+=((x*Math.cos(yaw)-z*Math.sin(yaw))*step-p.vx)*k
  p.vz+=((-x*Math.sin(yaw)-z*Math.cos(yaw))*step-p.vz)*k
+ return slide(p,walls,p.vx*dt,p.vz*dt)
+}
+
+export function slide(p,walls,dx,dz){
  const oldX=p.x,oldZ=p.z
- if(walkable(p.x+p.vx*dt,p.z,walls))p.x+=p.vx*dt
+ if(walkable(p.x+dx,p.z,walls))p.x+=dx
  else p.vx=0
- if(walkable(p.x,p.z+p.vz*dt,walls))p.z+=p.vz*dt
+ if(walkable(p.x,p.z+dz,walls))p.z+=dz
  else p.vz=0
  return Math.hypot(p.x-oldX,p.z-oldZ)
 }

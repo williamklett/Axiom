@@ -306,7 +306,7 @@ function buildEye(ctx,made){
   // Someone stands where the take began. The next time, at the end of the stones. Then on them.
   const t=visit===2?2.4:max(9,14-visit),x=visit<2?0:xc(t),z=visit<2?32:zc(t)
   mark(q,5,x,ground(x,z),z)
-  if(sh.hunters)for(const o of sh.hunters)mark(q,0,o.x,max(0,ground(o.x,o.z)),o.z)
+  if(sh.hunters)for(const o of sh.hunters)if(o.active!==false)mark(q,0,o.x,max(0,ground(o.x,o.z)),o.z)
   for(const r of relays)mark(q,r.on?2:1,r.x,ground(r.x,r.z)+2.9,r.z)
   for(const p of sh.pits??holes)mark(q,3,p.x,ground(p.x,p.z),p.z)
   if(sh.anomalies)for(const a of sh.anomalies)mark(q,4,a.x,ground(a.x,a.z)+.6,a.z)
@@ -428,7 +428,7 @@ export function create(ctx){
  const atViewer=()=>hypot(player.x-B.x,player.z-B.z)<K.near
  // -- E, only at the viewer. Capture phase, so island.js does not also answer it.
  addEventListener('keydown',e=>{
-  if(e.code!=='KeyE'||!s||menu?.open||e.ctrlKey||e.altKey||e.metaKey||s.dead>0||s.top)return
+  if(ctx.inStack?.()||e.code!=='KeyE'||!s||menu?.open||e.ctrlKey||e.altKey||e.metaKey||s.dead>0||s.top)return
   if(eye.on){e.stopPropagation();if(!e.repeat)shut();return}
   if(atViewer()){e.stopPropagation();if(!e.repeat)held=true}
  },true)
