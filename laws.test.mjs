@@ -46,52 +46,24 @@ test('the door requires a brief pulse of light during selection',()=>{
  }
 })
 
-import {walkers,footing} from './mirror.mjs'
+import {walker,footing} from './footing.mjs'
 const flat=()=>1
-function pair(floor=flat,blockers=[]){
- const m=walkers(flat,floor,blockers,()=>0),p={x:0,y:1,z:0}
- m.reset(p,0)
+function hike(floor=flat,blockers=[]){
+ const m=walker(flat,floor,blockers),p={x:0,y:1,z:0}
+ m.reset(p)
  function move(frames,right=0,forward=1,run=false,yaw=0){
   for(let i=0;i<frames;i++){
    m.step(p,yaw,right,forward,run,16,.01)
-   assert.ok(Math.hypot(m.mate.x-p.x,m.mate.z-p.z)>=.73)
   }
  }
  return {m,p,move}
 }
-test('the double copies forward, lateral and backward travel on the right',()=>{
- const {m,p,move}=pair()
- const {x,z}=m.mate
- assert.ok(x>0&&z<0)
- move(100);move(50,1,0);move(30,0,-1)
- assert.ok(Math.hypot(m.mate.x-p.x-x,m.mate.z-p.z-z)<1e-6)
- move(220,0,0,false,Math.PI)
- assert.ok(m.mate.z>p.z&&m.mate.x<p.x)
-})
-test('both bodies are solid even with the double pinned against a wall',()=>{
- const {m,p}=pair()
- const {x,z}=m.mate
- // A narrow enclosure leaves the player room to approach from behind.
- const wall=[]
- for(let i=-12;i<=12;i++)wall.push([x+i*.25,z-.46,.2])
- const other=walkers(flat,flat,wall,()=>0)
- other.reset(p,0)
- for(let i=0;i<100;i++){
-  other.step(p,-.38,0,1,true,16,.01)
-  assert.ok(Math.hypot(other.mate.x-p.x,other.mate.z-p.z)>=.73)
- }
-})
-test('a grab resists, allows steering, trips, then releases',()=>{
- const {m,p,move}=pair()
- move(100);m.wait=0;move(152)
- assert.ok(m.pull>.95&&m.speed>0&&m.speed<1)
- const x=p.x
- move(35,1,0)
- assert.ok(p.x>x)
- move(60)
- assert.ok(m.fall>.65)
- move(200)
- assert.ok(!m.pull&&!m.fall&&m.speed>1.8)
+test('uninterrupted travel across open ground stops at a solid obstacle',()=>{
+ const {p,move}=hike(flat,[[0,-60,.5]])
+ move(3000)
+ assert.ok(p.z < -55)
+ move(800)
+ assert.ok(p.z>=-59.25&&p.z< -59.2)
 })
 test('rock triangles give footing, a running fall and a clean jump',()=>{
  const points=[[-.8,1.3,-2.4],[.8,1.3,-2.4],[0,1.3,-3]]
@@ -99,7 +71,7 @@ test('rock triangles give footing, a running fall and a clean jump',()=>{
  assert.equal(floor(0,-2.5),1.3)
  assert.equal(floor(0,-2),1)
  for(const leap of [false,true]){
-  const {m,p,move}=pair(floor)
+  const {m,p,move}=hike(floor)
   move(24,0,1,true)
   if(leap)m.leap()
   move(75,0,1,true)
@@ -109,13 +81,28 @@ test('rock triangles give footing, a running fall and a clean jump',()=>{
  }
 })
 
-test('the pull needs physical contact and releases on separation',()=>{
- const {m,move}=pair()
- move(100);m.wait=0;move(150)
- assert.ok(m.pull>.9)
- m.mate.x+=2
- move(1)
- assert.equal(m.pull,0)
- move(100)
- assert.equal(m.fall,0)
+import {exposures} from './exposure.mjs'
+test('exposures are isolated, bounded and hold one image each',()=>{
+ const e=exposures(()=>0)
+ let last=0,count=0
+ for(let i=0;i<9000;i++){
+  e.step(.01,true,0)
+  assert.ok(e.light<=1&&e.ghost>=0&&e.ghost<1)
+  if(e.capture){
+   assert.ok(count?i-last>=1500:i>=600)
+   last=i;count++
+  }
+ }
+ assert.ok(count>=5)
+})
+test('disabling flashes clears the imprint and delays the next burst',()=>{
+ const e=exposures(()=>0)
+ for(let i=0;i<65;i++)e.step(.1,true,0)
+ assert.ok(e.ghost>0)
+ e.step(.01,false,0)
+ assert.ok(!e.capture&&!e.ghost&&!e.light)
+ for(let i=0;i<50;i++){
+  e.step(.1,true,0)
+  assert.equal(e.light,0)
+ }
 })

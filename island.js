@@ -1,5 +1,7 @@
-import {walkers,footing} from './mirror.mjs'
-import {negative,casualties} from './presence.js'
+import {highland} from './highland.js'
+import {exposures} from './exposure.mjs'
+import {walker,footing} from './footing.mjs'
+import {casualties} from './presence.js'
 import {seaFans} from './reef.js'
 import {tidePool,spray} from './weather.js'
 import wrackURL from './materials/wrack.webp'
@@ -25,7 +27,7 @@ document.body.prepend(gl.domElement)
 const recordFrame=recorder(gl)
 onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();gl.setPixelRatio(Math.min(devicePixelRatio,1.35,Math.sqrt(2450000/(innerWidth*innerHeight))));gl.setSize(innerWidth,innerHeight)}
 onresize()
-scene.fog=new T.FogExp2(0x647475,.014)
+scene.fog=new T.FogExp2(0x53596b,.015)
 scene.add(new T.HemisphereLight(0xc4cfd9,0x676152,.89))
 const sun=new T.DirectionalLight(0xffebcd,1.06)
 sun.position.set(-17,44,-60);scene.add(sun)
@@ -51,10 +53,14 @@ function mesh(geo,mat,x=0,y=0,z=0){
 // Sample the same radiance in the sky and in the wave reflections.
 const wind={value:0}
 const breath={value:1},haze={value:scene.fog.color},density={value:scene.fog.density}
-const marineLight={airTime:wind,sky:{value:sky},radiance:breath,haze,density}
+const pulse=exposures(),surge={value:0}
+const discharge=new T.DirectionalLight(0xcbd8ff,0)
+scene.add(discharge)
+const marineLight={surge,blackout:{value:0},source:{value:discharge.position},airTime:wind,sky:{value:sky},radiance:breath,haze,density}
 const heavens=`
 uniform sampler2D sky;
-uniform float radiance,density,airTime;
+uniform float radiance,density,airTime,surge;
+uniform vec3 source;
 uniform vec3 haze;
 vec3 skyLight(vec3 d){
  float u=.5+atan(d.x,-d.z)/6.283185;
@@ -72,7 +78,10 @@ vec3 skyLight(vec3 d){
  c+=power*vec3(.01,.064,.065)*smoothstep(.44,.56,u);
  float veil=smoothstep(.014,.034,density);
  c*=mix(vec3(1.),vec3(.65,.17,.46),veil);
- return mix(haze,c,smoothstep(-.025,.11+.16*veil,d.y));
+ vec3 overcast=mix(haze,c,smoothstep(-.025,.11+.16*veil,d.y));
+ float arc=pow(max(dot(d,normalize(source)),0.),12.);
+ return overcast*vec3(.88,.81,1.)+surge*vec3(.72,.89,1.)*(.42+arc*3.6)*(.42+overcast);
+
 }`
 const dome=mesh(new T.SphereGeometry(230,64,32),new T.ShaderMaterial({
  side:T.BackSide,uniforms:marineLight,
@@ -469,10 +478,10 @@ function land(x,z){
   pts.getY(k+250)*(u+v-1)+pts.getY(k+1)*(1-v)+pts.getY(k+249)*(1-u)
 }
 const floor=footing(land,stones)
-const gait=walkers(land,floor,blockers)
+const gait=walker(land,floor,blockers)
 function resetWalk(){
  speed=0
- gait.reset(player,yaw)
+ gait.reset(player)
 }
 const drops=[]
 for(let i=0;i<1200;i++){
@@ -585,7 +594,6 @@ onkeydown=e=>{
  if(menu.open||e.ctrlKey||e.altKey||e.metaKey)return
  if(e.code==='Tab'||e.code==='Space')e.preventDefault()
  if(e.repeat||dead)return
- double.act(e.code)
  if(burnMode){
   if(ending===4&&e.code==='Enter')location.reload()
   if(e.code==='KeyJ'&&state.jar&&ending<2){state.open=!state.open;state.next=state.open?16*(1+Math.floor((beatNow+4)/16)):null;until=0;return}
@@ -824,10 +832,13 @@ let last=performance.now()
 seaFans(scene,ground,V(X,H,Z),contact)
 casualties({scene,ground,blockers,contact})
 resetWalk()
-const double=negative({scene,ground,floor,gait,halo:halo.material.map,marineLight,bed,sun,tower:V(X,H,Z),beacon,soil})
+highland(scene,marineLight)
 const pool=tidePool(scene,wind,dome,terrain,sea)
 spray(scene,wind,haze,density)
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
+const flashes=$('#flashes')
+flashes.checked=!motion.matches
+motion.addEventListener('change',()=>{if(motion.matches)flashes.checked=false})
 function frame(now){
  const dt=Math.min(.08,(now-last)/1000);last=now
  if(!menu.open){
@@ -841,18 +852,18 @@ function frame(now){
  }
  const active=!top&&!dead&&!ending
  const scale=motion.matches||!active?0:1
- const {phase,run,pull,fall,side,impact,grade,load}=gait
+ const {phase,run,fall,side,impact,grade,load}=gait
  const stride=gait.stride*scale
  const sway=stride*(.034-.014*run)*sin(phase)+scale*.118*fall*side
  const breathMotion=scale*(sin(elapsed*1.67)+.27*sin(elapsed*4.23))
  const bounce=-cos(phase*2)+.19*sin(phase*4-.43)
- const dip=active?fall*1.02+scale*(.14*impact+.1*sin(PI*load/.135)+pull*.086):0
+ const dip=active?fall*1.02+scale*(.14*impact+.1*sin(PI*load/.135)):0
  cam.position.copy(player)
  cam.position.x+=cos(yaw)*sway;cam.position.z-=sin(yaw)*sway
  cam.position.y=(active?gait.eye:player.y)+1.61-dip+stride*(.024+.022*run)*bounce+.009*breathMotion
- const nod=.0023*breathMotion+.006*stride*sin(2*phase-.74)+scale*(.29*pull-.65*fall-.13*impact+.24*grade)
- const roll=.011*stride*sin(phase)+.002*breathMotion+scale*(.31*side*fall-.084*pull)
- cam.rotation.set(clamp(pitch+nod,-1.51,1.51),yaw+.004*stride*cos(phase)-.075*scale*pull,roll,'YXZ')
+ const nod=.0023*breathMotion+.006*stride*sin(2*phase-.74)+scale*(-.65*fall-.13*impact+.24*grade)
+ const roll=.011*stride*sin(phase)+.002*breathMotion+scale*(.31*side*fall)
+ cam.rotation.set(clamp(pitch+nod,-1.51,1.51),yaw+.004*stride*cos(phase),roll,'YXZ')
  torch.target.position.set(.13*stride*cos(phase),-.12+.066*stride*sin(2*phase+.4)-dip,-6)
  dome.position.copy(cam.position)
  mist.position.y=.06*sin(elapsed*2)
@@ -878,12 +889,16 @@ function frame(now){
   sun.color.lerp(foreign?burnSun:baseSun,blend)
   rose.color.lerp(foreign?burnRose:baseRose,blend)
   scene.fog.color.lerp(foreign?burnFog:baseFog,blend)
-  scene.fog.density+=((foreign?.034:.014)-scene.fog.density)*blend
+  scene.fog.density+=((foreign?.034:.015)-scene.fog.density)*blend
   density.value=scene.fog.density
  }
- double.update({player,yaw,pitch,elapsed,dt:menu.open?0:dt,torch,probes,keys,top,dead,ending,take,value})
+ pulse.step(dt,flashes.checked&&active&&!menu.open,yaw)
+ surge.value=pulse.light
+ marineLight.blackout.value=pulse.ghost+pulse.light
+ discharge.position.set(-sin(pulse.heading),.41,-cos(pulse.heading))
+ discharge.intensity=pulse.light*6.5
  pool.visible=cam.position.distanceTo(pool.position)<33
- recordFrame(scene,cam,elapsed,dt)
+ recordFrame(scene,cam,elapsed,dt,pulse)
  requestAnimationFrame(frame)
 }
 pause();frame(last)

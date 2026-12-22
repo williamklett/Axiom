@@ -7,6 +7,8 @@ Download the [game files](https://github.com/williamklett/Axiom/archive/refs/hea
 
 Use WASD to walk, Shift to run, Space to jump, mouse or arrow keys to look, M for audio, H to hide the interface and Escape to pause. Reload to start over. Progress lasts for the current session.
 
+Occasional bright flashes leave a brief afterimage. You can turn **Light flashes** off in the start or pause menu. The setting defaults to off when your system prefers reduced motion.
+
 Choose **Halation** (euphoric synths), **Underpass** (industrial ambient), **Afterimage** (ambient) or **Undertow** (deep house) in the start or pause menu. All four original instrumentals run at 122 BPM and share a 192-beat loop. Render them with Python, NumPy and SciPy using `afterimage.py --halation`, `afterimage.py --underpass`, `afterimage.py` and `score.py`.
 
 For development, run `npm ci`, `npm test` and `npm run build`. Commit the rebuilt bundle with source changes so the download stays playable.

@@ -1,133 +1,7 @@
-import {obsidian} from './obsidian.js'
 import castURL from './materials/castaways.webp'
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import {ease} from './mirror.mjs'
-const V=(...args)=>new T.Vector3(...args)
 const {sin,cos,PI,hypot}=Math
-function place(parent,item,x=0,y=0,z=0){
- parent.add(item);item.position.set(x,y,z);return item
-}
-function shape(parent,geo,mat,x,y,z){return place(parent,new T.Mesh(geo,mat),x,y,z)}
-export function negative({scene,ground,floor,gait,halo,...lighting}){
- const root=place(scene,new T.Group())
- root.name='Negative'
- const chest=place(root,new T.Group(),0,1.02,0)
- const head=place(chest,new T.Group(),0,.68,.024)
- const limbs=[]
- for(const side of [-1,1]){
-  const hip=place(root,new T.Group(),side*.102,.99,0)
-  const knee=place(root,new T.Group()),ankle=place(root,new T.Group())
-  const shoulder=place(chest,new T.Group(),side*.219,.505,0)
-  const elbow=place(shoulder,new T.Group(),0,-.385,0)
-  limbs.push({hip,knee,ankle,shoulder,elbow,side,plant:V(),from:V()})
- }
- const updateSurface=obsidian({root,chest,head,limbs,...lighting})
- const hand=limbs[1].elbow
- const lamp=place(hand,new T.Sprite(new T.SpriteMaterial({map:halo,color:0xffedce,transparent:true,depthWrite:false,opacity:.8})),0,-.427,.056)
- lamp.scale.setScalar(.18)
- const mark=shape(chest,new T.RingGeometry(.042,.047,32),new T.MeshBasicMaterial({transparent:true,side:T.DoubleSide}),0,.4,.149)
- const shadow=shape(scene,new T.PlaneGeometry(1.05,.7),new T.MeshBasicMaterial({map:halo,color:0x010201,transparent:true,depthWrite:false}),0,0,0)
- shadow.rotation.x=-PI/2
- root.traverse(o=>o.layers.enable(1))
- let take=-1,gesture='',age=1,roof=false
- const copies=new Map()
- function act(key){
-  if(['KeyE','KeyQ','KeyF','KeyR','KeyJ','KeyL','Tab'].includes(key)){gesture=key;age=0}
- }
- function update({player:p,yaw,pitch,elapsed,dt,torch,probes,keys,top,dead,ending,take:current,value}){
-  if(ending){root.visible=shadow.visible=false;for(const copy of copies.values())copy.visible=false;return}
-  const {mate,load,impact,run,reach,pull,air}=gait
-  const {x,z,heading,phase,stride,vx,vz}=mate
-  const reset=take!==current||roof!==top
-  if(reset){take=current;roof=top;age=1}
-  const y=top?p.y:mate.y
-  const jump=top?0:air
-  const fall=gait.fall*(1-reach)
-  const bend=.12*sin(PI*load/.135)+.16*impact+.48*fall
-  const pace=hypot(vx,vz)
-  const forward=(vx*sin(heading)+vz*cos(heading))/Math.max(.5,pace)
-  root.visible=true
-  root.position.set(x,y+jump,z)
-  root.rotation.y=heading
-  const pelvis=.95+.007*sin(elapsed*1.67)-stride*(.026*cos(2*phase)+.053*run)-bend
-  chest.position.set(.029*stride*sin(phase),pelvis,0)
-  chest.rotation.set(.18*run*stride+.94*fall+.32*reach+.12*impact,.12*stride*sin(phase)-.31*reach,
-   .038*stride*sin(phase+.34)+fall*.19*gait.side)
-  head.rotation.x=-pitch-.6*chest.rotation.x
-  head.rotation.z=.022*sin(elapsed*.71)-chest.rotation.z*.5
-  shadow.visible=!top
-  shadow.position.set(x,y+.027,z);shadow.material.opacity=.92/(1+3*jump)
-  age+=dt
-  const action=sin(PI*Math.min(age/.72,1)),raising=keys.has('KeyC')||keys.has('Tab')
-  for(const leg of limbs){
-   const {hip,knee,ankle,shoulder,elbow,side,plant,from}=leg
-   // Hold each stance foot in world space. During swing, aim half a
-   // stance ahead and solve the two leg segments around a forward knee.
-   const cycle=(phase/(2*PI)+(side>0?.5:0))%1
-   const swing=Math.min(1,cycle/(.46+.13*run))
-   const step=side*cos(phase-.17)
-   const rest=V(side*(.107+.048*reach),0,.12*side*reach-.24*fall)
-    .applyAxisAngle(V(0,1,0),heading).add(root.position)
-   const lead=Math.min(.20,.47/Math.max(.1,pace))*stride
-   const target=rest.clone().add(V(vx*lead,0,vz*lead))
-   target.y=(top?y:floor(target.x,target.z))+.059
-   if(reset||!leg.ready||plant.distanceToSquared(rest)>1.15){plant.copy(target);from.copy(target);leg.ready=true}
-   if(cycle<leg.last)from.copy(plant)
-   leg.last=cycle
-   if(swing<1||leg.swing<1)plant.lerpVectors(from,target,ease(swing))
-   leg.swing=swing
-   if(stride<.6||reach||jump||fall){
-    plant.lerp(target,1-Math.exp(-dt*13))
-    from.copy(plant)
-   }
-   const foot=plant.clone().sub(root.position).applyAxisAngle(V(0,1,0),-heading)
-   foot.y+=sin(PI*swing)*(.133+.16*run)*stride
-   if(jump)foot.lerp(V(side*.14,.21+.09*side,.09*side-.12),Math.min(1,air*5))
-   hip.position.set(side*.099+chest.position.x,pelvis-.012,side*.04*stride*sin(phase))
-   const axis=foot.sub(hip.position)
-   const length=Math.max(.35,Math.min(.924,axis.length()))
-   axis.normalize()
-   ankle.position.copy(hip.position).addScaledVector(axis,length)
-   const pole=V(.12*side,0,1)
-   pole.addScaledVector(axis,-pole.dot(axis)).normalize()
-   const mid=(length*length+.48**2-.448**2)/(2*length)
-   knee.position.copy(hip.position).addScaledVector(axis,mid).addScaledVector(pole,Math.sqrt(.48**2-mid**2))
-   ankle.rotation.x=.37*sin(PI*swing)*stride+.34*Math.min(1,air*4)
-   shoulder.rotation.z=side*(.115+Math.min(jump,.9)*.76+fall*.42)
-   shoulder.rotation.x=.49*step*stride*forward-.12*run-(side>0&&torch.visible ? .35 : 0)-fall*1.28
-   elbow.rotation.x=-.15-.35*stride-.56*run
-   if(side<0){
-    shoulder.rotation.x-=raising ? .92 : action*(gesture==='KeyQ'?2.28:1.27)
-    elbow.rotation.x-=raising ? .67 : .32*action
-   }else if(torch.visible)elbow.rotation.x-=1.06+pitch*.64
-   if(reach&&side<0){
-    const goal=chest.worldToLocal(V(p.x,p.y+1.33-.42*pull,p.z)).sub(shoulder.position)
-    const aim=new T.Quaternion().setFromUnitVectors(V(0,-1,0),goal.normalize())
-    shoulder.quaternion.slerp(aim,reach)
-    elbow.rotation.x*=1-reach
-   }
-  }
-  updateSurface()
-  lamp.visible=torch.visible
-  mark.visible=gesture==='KeyF'||gesture==='KeyR'||raising
-  mark.material.opacity=raising?.7:action
-  mark.material.color.set([0x978d89,0xffc975,0x83edeb,0xf47468][value])
-  mark.scale.setScalar(.78+action*1.88)
-  for(const probe of probes){
-   if(!copies.has(probe)){
-    const copy=place(scene,probe.m.clone())
-    copy.userData.offset=V(x-p.x,0,z-p.z)
-    copies.set(probe,copy)
-   }
-   const copy=copies.get(probe),q=probe.m.position,a=q.x+copy.userData.offset.x,b=q.z+copy.userData.offset.z
-   copy.position.set(a,q.y+ground(a,b)-ground(q.x,q.z),b)
-   copy.scale.copy(probe.m.scale);copy.material=probe.m.material
-  }
-  for(const [probe,copy] of copies)if(!probes.includes(probe)){scene.remove(copy);copies.delete(probe)}
- }
- return {act,update,root}
-}
 
 // Photo-textured relief meshes. The chroma silhouette gives the contact
 // perimeter; measurements along the skeleton define shoulder, leg and head depth.
@@ -238,7 +112,8 @@ export function casualties({scene,ground,blockers,contact}){
    g.computeVertexNormals()
    return g
   })
-  const fallen=shape(scene,mergeGeometries(bodies),fabric)
+  const fallen=new T.Mesh(mergeGeometries(bodies),fabric)
+  scene.add(fallen)
   fallen.name='Recovery crew';fallen.castShadow=true;fallen.receiveShadow=false
   fallen.layers.enable(1)
  })

@@ -8,7 +8,13 @@ export function recorder(gl){
   generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter
  })
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1)
+ // Retain one low-resolution luminance exposure in screen coordinates.
+ // The retinal imprint stays put when the player turns.
+ const imprint=new T.WebGLRenderTarget(512,288)
+ const copy=new T.Scene()
+ copy.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:frame.texture})))
  const uniforms={
+  imprint:{value:imprint.texture},light:{value:0},ghost:{value:0},
   picture:{value:frame.texture},clock:{value:0},size:{value:new T.Vector2()},
   gain:{value:1},turn:{value:new T.Vector2()}
  }
@@ -17,7 +23,8 @@ export function recorder(gl){
    void main(){tex=uv;gl_Position=vec4(position.xy,0.,1.);}`,
   fragmentShader:`
    varying vec2 tex;
-   uniform sampler2D picture;
+   uniform sampler2D picture,imprint;
+   uniform float light,ghost;
    uniform vec2 size,turn;
 
    uniform float gain,clock;
@@ -41,13 +48,6 @@ export function recorder(gl){
     vec2 v=tex-.5;
     float radial=dot(v,v);
     vec2 uv=.5+v*(.968+.058*radial);
-    // The figure resolves at native pixel scale even through moving glass.
-    // Read at the undisturbed UV first, before rain and shutter smearing.
-    vec4 raw=textureLod(picture,uv,0.);
-    if(raw.a<.55){
-     gl_FragColor=vec4(pow(max(raw.rgb,vec3(.00013)),vec3(.46)),1.);
-     return;
-    }
     vec2 pix=1./size;
     vec2 local=uv*vec2(size.x/size.y,1.);
     vec3 drop=bead(local*8.4+1.17,clock);
@@ -64,11 +64,20 @@ export function recorder(gl){
     vec3 far=textureLod(picture,uv,5.9).rgb;
     c+=max(near-.19,0.)*.21+max(far-.15,0.)*.16;
     c=mix(c,far,.034+.24*drop.z);
-    c*=gain*(1.-radial*.84);
+    // Veiling glare blooms from the exposed sky and wet reflections.
+    c+=light*(.14+min(far,vec3(1.))*.72)*vec3(.81,.91,1.);
+    c*=gain*(1.-radial*.90)*(1.+light*1.47-ghost*.94);
     c=c*(1.+c*.13)/(1.+c*.57);
     c=mix(c,vec3(dot(c,vec3(.26,.62,.12))),.11);
     c=pow(max(c,vec3(.0)),vec3(.46));
     c=c*vec3(.995,1.016,1.)+vec3(.009,.015,.019);
+    float low=1.-smoothstep(.08,.52,c.g);
+    c*=mix(vec3(1.035,.965,1.012),vec3(.73,.82,.96),low);
+    if(ghost>.001){
+     vec3 held=texture2D(imprint,.5+v*(.968+.058*radial)).rgb;
+     float burn=smoothstep(.09,.86,dot(held,vec3(.26,.62,.12)));
+     c+=ghost*(vec3(.115,.062,.12)-burn*vec3(.19,.26,.12));
+    }
     float grain=hash(floor(tex*size)+floor(clock*24.));
     c+=(grain-.5)*(.056-.031*min(1.,c.g));
     gl_FragColor=vec4(c,1.);
@@ -76,7 +85,9 @@ export function recorder(gl){
  scene.add(new T.Mesh(new T.PlaneGeometry(2,2),mat))
 
  let lastYaw=0,lastPitch=0
- return function render(world,cam,now,dt){
+ return function render(world,cam,now,dt,pulse){
+  uniforms.light.value=pulse.light
+  uniforms.ghost.value=pulse.ghost
   const size=gl.getDrawingBufferSize(uniforms.size.value)
   if(frame.width!==size.x||frame.height!==size.y)frame.setSize(size.x,size.y)
   const {x:pitch,y:yaw}=cam.rotation
@@ -87,6 +98,10 @@ export function recorder(gl){
   uniforms.gain.value+=(1.49-.53*sky-uniforms.gain.value)*(1-Math.exp(-dt*3))
   gl.setRenderTarget(frame)
   gl.render(world,cam)
+  if(pulse.capture){
+   gl.setRenderTarget(imprint)
+   gl.render(copy,camera)
+  }
   gl.setRenderTarget(null)
   gl.render(scene,camera)
  }
