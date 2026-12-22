@@ -414,7 +414,7 @@ export function create(ctx){
   while(list.length<C.count){
    let best=null,most=0
    for(const [x,z,r] of open){
-    const gap=min(26,...list.map(p=>hypot(x-p.x,z-p.z))),v=gap-.75*max(0,toRoute(x,z)-5)+30
+    const gap=min(26,...list.map(p=>hypot(x-p.x,z-p.z))),v=gap-.75*max(0,toRoute(x,z)-5)+14*r+20
     if(gap>=C.gap&&v>most){most=v;best={x,z,r}}
    }
    if(!best)break
@@ -461,7 +461,7 @@ export function create(ctx){
     return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
      mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
    // Torn earth, with stones pushing through it.
-   float rubble(vec3 q){return smoothstep(.56,.86,n3(q*5.3+7.)+.12*n3(q*19.));}
+   float rubble(vec3 q){return smoothstep(.66,.92,n3(q*6.7+7.)+.14*n3(q*19.));}
    float relief(vec3 q){return .6*n3(q*vec3(2.6,3.4,2.6))+.34*n3(q*vec3(8.,9.5,8.))+.5*rubble(q)+.17*n3(q*27.)+.09*n3(q*61.);}
    void main(){
     vec3 d=normalize(P-cameraPosition);
@@ -481,7 +481,7 @@ export function create(ctx){
     vec3 earth=mix(vec3(.12,.11,.092),vec3(.034,.028,.022),smoothstep(.1,.34,line));
     earth=mix(earth,vec3(.125,.098,.074),smoothstep(.42,.95,line));
     earth=mix(earth,vec3(.075,.07,.068),smoothstep(1.3,2.6,line));
-    earth=mix(earth,vec3(.16,.16,.15),.75*rubble(q));
+    earth=mix(earth,vec3(.12,.12,.112),.6*rubble(q));
     // Thin roots hang out of the dark band.
     float root=1.-smoothstep(.0,.05,abs(n3(q*vec3(4.2,.9,4.2)+3.)-.5));
     earth=mix(earth,vec3(.15,.11,.075),root*smoothstep(.15,.3,line)*smoothstep(1.7,.8,line)*.7);
@@ -493,12 +493,12 @@ export function create(ctx){
     lit+=uSunC*max(0.,dot(n,uSun))*(1.-smoothstep(pit.z*.8,pit.z,length(up)));
     vec3 l=uTorch-q;float far=length(l);l/=far;
     float fall=pow(max(far,.3),-uCone.w)*pow(clamp(1.-pow(far/uCone.z,4.),0.,1.),2.)*smoothstep(uCone.x,uCone.y,dot(-l,uAim));
-    vec3 beam=uBeam*fall*exp(-deep*.22);
+    vec3 beam=uBeam*fall*(.06+.94*exp(-deep*deep*1.1-deep*.35));            // darker with depth than it should be: that is what reads as a hole
     lit+=beam*max(0.,dot(n,l));
     float wet=smoothstep(.6,1.6,deep)*(.4+.6*n3(q*vec3(5.,.8,5.)));
     float shine=pow(max(0.,dot(n,normalize(l-d))),46.);
     vec3 outc=col*lit*.3183+beam*shine*wet*.035;
-    outc*=smoothstep(9.,2.,deep);
+    outc*=smoothstep(4.5,1.2,deep);
     float f=1.-exp(-uFog*uFog*dot(P-cameraPosition,P-cameraPosition));
     gl_FragColor=vec4(mix(outc,uHaze,f),1.);
     #include <colorspace_fragment>
@@ -533,9 +533,9 @@ export function create(ctx){
      const X=v.getX(k),Y=v.getY(k),Z=v.getZ(k),w=1+.13*sin(4*X/r+z)*cos(4*Z/r+x)+.055*sin(10*Y/r+x)
      v.setXYZ(k,w*X,w*Y*.67,w*Z*.86)
     }
-    g.computeVertexNormals();                              // then round off the facets by three quarters
+    g.computeVertexNormals();                              // then soften the facets by a third
     const nm=g.attributes.normal,q=V(),f=V()
-    for(let k=0;k<v.count;k++){q.fromBufferAttribute(v,k).normalize();f.fromBufferAttribute(nm,k).lerp(q,.75).normalize();nm.setXYZ(k,f.x,f.y,f.z)}
+    for(let k=0;k<v.count;k++){q.fromBufferAttribute(v,k).normalize();f.fromBufferAttribute(nm,k).lerp(q,.35).normalize();nm.setXYZ(k,f.x,f.y,f.z)}
     g.rotateX((rnd()-.5)*.8).rotateY(rnd()*6).translate(x,ground(x,z)+.03+r*.2,z);stones.push(g)
    }
   }
@@ -694,7 +694,7 @@ export function create(ctx){
    }
    bits.instanceMatrix.needsUpdate=true
   }
-  // The trail: where you have just been, left foot and right.
+  // The trail: where you have just been, left foot and right. Wet, so they catch what sky there is.
   const F=TUNE.prints,trail=Array.from({length:F.keep},()=>({x:0,z:0}))
   const inks=new Float32Array(F.keep),sole=new T.PlaneGeometry(.17,.34).rotateX(-PI/2);sole.setAttribute('ink',new T.InstancedBufferAttribute(inks,1))
   const feet=new T.InstancedMesh(sole,new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,
@@ -702,7 +702,7 @@ export function create(ctx){
    void main(){v=ink;st=uv*2.-1.;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}`,
    fragmentShader:`varying float v;varying vec2 st;void main(){
     float ball=length((st-vec2(.06,.34))/vec2(.62,.6)),heel=length((st-vec2(0.,-.62))/vec2(.46,.34));
-    gl_FragColor=vec4(vec3(.004,.006,.006),v*(1.-smoothstep(.72,1.,min(ball,heel))));}`}),F.keep)
+    gl_FragColor=vec4(vec3(.17,.215,.21),v*(1.-smoothstep(.72,1.,min(ball,heel))));}`}),F.keep)
   feet.frustumCulled=false;feet.visible=false;scene.add(feet)
   const UP=V(0,1,0),nrm=V(),turn=new T.Quaternion()
   let head=0,count=0,left=1,lx=player.x,lz=player.z,clock=0,inside=null,ly=player.y,air=false,rate=1,heavy=0

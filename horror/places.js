@@ -82,7 +82,7 @@ export function create(ctx){
   }
   const {x:X,z:Z}=o,Y=ground(X,Z),s=sin(ry),c=cos(ry),parts=[]
   const wx=(x,z)=>X+x*c+z*s,wz=(x,z)=>Z-x*s+z*c
-  const P={X,Y,Z,wx,wz,
+  const P={o,X,Y,Z,wx,wz,
    at:(x,z)=>ground(wx(x,z),wz(x,z))-Y, // terrain height in this frame
    block(x,z,r){const b=[wx(x,z),wz(x,z),r];blockers.push(b);return b},
    // A row of circles closer together than the player is wide.
@@ -216,7 +216,7 @@ export function create(ctx){
   // One light, always present: switching its visibility would recompile every shader.
   const glow=new T.PointLight(0xff9d45,0,7,1.7)
   Object.assign(lantern,{x:P.wx(lx,lz),y:P.Y+ly+.17,z:P.wz(lx,lz),glass,glow,cold:new T.Color(0x1c1a15),hot:new T.Color(0xffc06a),
-   within:()=>within({x:P.X,z:P.Z},1.1,player.x,player.z,A,B)})
+   within:()=>within(P.o,1.1,player.x,player.z,A,B)})
   glow.position.set(P.wx(lx-.1,lz),lantern.y+.25,P.wz(lx-.1,lz));scene.add(glow)
   ticks.push(()=>{lantern.heat=0;lantern.lit=false;glow.intensity=0;glass.material.color.copy(lantern.cold)})
 

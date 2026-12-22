@@ -1,109 +1,7 @@
-import {obsidian} from './obsidian.js'
 import castURL from './materials/castaways.webp'
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import {mirrorPlane} from './mirror.mjs'
-const V=(...args)=>new T.Vector3(...args)
-const {sin,cos,PI,abs,hypot}=Math
-function place(parent,item,x=0,y=0,z=0){
- parent.add(item);item.position.set(x,y,z);return item
-}
-function shape(parent,geo,mat,x,y,z){return place(parent,new T.Mesh(geo,mat),x,y,z)}
-export function negative({scene,ground,blockers,halo,...lighting}){
- const root=place(scene,new T.Group())
- root.name='Negative'
- const chest=place(root,new T.Group(),0,1.02,0)
- const head=place(chest,new T.Group(),0,.68,.024)
- const limbs=[]
- for(const side of [-1,1]){
-  const hip=place(root,new T.Group(),side*.102,.99,0)
-  const knee=place(hip,new T.Group(),0,-.48,0)
-  const shoulder=place(chest,new T.Group(),side*.219,.505,0)
-  const elbow=place(shoulder,new T.Group(),0,-.385,0)
-  limbs.push({hip,knee,shoulder,elbow,side})
- }
- const updateSurface=obsidian({root,chest,head,limbs,...lighting})
- const hand=limbs[1].elbow
- const lamp=place(hand,new T.Sprite(new T.SpriteMaterial({map:halo,color:0xffedce,transparent:true,depthWrite:false,opacity:.8})),0,-.427,.056)
- lamp.scale.setScalar(.18)
- const mark=shape(chest,new T.RingGeometry(.042,.047,32),new T.MeshBasicMaterial({transparent:true,side:T.DoubleSide}),0,.4,.149)
- const shadow=shape(scene,new T.PlaneGeometry(1.05,.7),new T.MeshBasicMaterial({map:halo,color:0x010201,transparent:true,depthWrite:false}),0,0,0)
- shadow.rotation.x=-PI/2
- root.traverse(o=>o.layers.enable(1))
- let plane,take=-1,gesture='',age=1,phase=0,lastX=0,lastZ=0,hidden=0,roof=false
- const copies=new Map()
- function act(key){
-  if(['KeyE','KeyQ','KeyF','KeyR','KeyJ','KeyL','Tab'].includes(key)){gesture=key;age=0}
- }
- function update({player:p,yaw,pitch,elapsed,dt,torch,probes,keys,top,dead,ending,take:current,value}){
-  if(ending){root.visible=shadow.visible=false;for(const copy of copies.values())copy.visible=false;return}
-  const fx=-sin(yaw),fz=-cos(yaw)
-  if(take!==current||roof!==top){
-   take=current;roof=top;age=1;hidden=phase=0
-   lastX=p.x;lastZ=p.z
-   plane=mirrorPlane(p.x,p.z,p.x+fx*8.6-fz*.68,p.z+fz*8.6+fx*.68)
-  }
-  let [x,z]=plane.point(p.x,p.z)
-  const dist=hypot(x-p.x,z-p.z)
-  const offAxis=(x-p.x)*fx+(z-p.z)*fz
-  // Once left far behind, move the mirror only while both sites are off camera.
-  hidden=offAxis<0?hidden+dt:0
-  if(!top&&!dead&&hidden>1.1&&dist>13){
-   for(const sign of [1,-1]){
-    const a=p.x-4*fx+sign*6*fz,b=p.z-4*fz-sign*6*fx
-    if(ground(a,b)>.25&&!blockers.some(([u,v,r])=>hypot(a-u,b-v)<r+.25)){
-     plane=mirrorPlane(p.x,p.z,a,b);x=a;z=b;hidden=0;break
-    }
-   }
-  }
-  const [dx,dz]=plane.direction(fx,fz)
-  const mx=p.x-lastX,mz=p.z-lastZ,walk=hypot(mx,mz)
-  const forward=(mx*fx+mz*fz)/Math.max(.0001,walk)
-  const lateral=(mz*fx-mx*fz)/Math.max(.0001,walk)
-  const jump=top?0:Math.max(0,p.y-ground(p.x,p.z))
-  if(!dead&&jump<.1)phase+=Math.min(.5,walk)*4.4
-  const stride=Math.min(1,walk/Math.max(.001,dt*3.8))
-  lastX=p.x;lastZ=p.z
-  const y=top?p.y:Math.max(ground(x,z),-.52)
-  root.visible=hypot(x-p.x,z-p.z)>.28
-  root.position.set(x,y+jump,z)
-  root.rotation.y=Math.atan2(dx,dz)
-  head.rotation.x=-pitch;head.rotation.z=.048*sin(elapsed*.71)
-  chest.position.y=1.02+.009*sin(elapsed*1.67)-stride*.032*abs(sin(phase))
-  chest.rotation.y=.09*stride*sin(phase)
-  shadow.visible=root.visible&&!top
-  shadow.position.set(x,y+.027,z);shadow.material.opacity=.92/(1+3*jump)
-  age+=dt
-  const action=sin(PI*Math.min(age/.72,1)),raising=keys.has('KeyC')||keys.has('Tab')
-  for(const {hip,knee,shoulder,elbow,side} of limbs){
-   const step=side*sin(phase)*stride
-   hip.rotation.x=-.58*step*forward-Math.min(.6,jump)*(.58+.39*side)
-   hip.rotation.z=side*(.045+.08*stride)+.43*step*lateral
-   knee.rotation.x=.085+.71*Math.max(0,side*cos(phase))*stride+Math.min(.82,jump)
-   shoulder.rotation.z=side*(.125+Math.min(jump,.9)*.76)
-   shoulder.rotation.x=.46*step*forward-(side>0&&torch.visible ? .35 : 0)
-   elbow.rotation.x=-.11-.37*stride
-   if(side<0){
-    shoulder.rotation.x-=raising ? .92 : action*(gesture==='KeyQ'?2.28:1.27)
-    elbow.rotation.x-=raising ? .67 : .32*action
-   }else if(torch.visible)elbow.rotation.x-=1.06+pitch*.64
-  }
-  updateSurface()
-  lamp.visible=torch.visible
-  mark.visible=gesture==='KeyF'||gesture==='KeyR'||raising
-  mark.material.opacity=raising?.7:action
-  mark.material.color.set([0x978d89,0xffc975,0x83edeb,0xf47468][value])
-  mark.scale.setScalar(.78+action*1.88)
-  for(const probe of probes){
-   if(!copies.has(probe))copies.set(probe,place(scene,probe.m.clone()))
-   const copy=copies.get(probe),q=probe.m.position,[a,b]=plane.point(q.x,q.z)
-   copy.position.set(a,q.y+ground(a,b)-ground(q.x,q.z),b)
-   copy.scale.copy(probe.m.scale);copy.material=probe.m.material
-  }
-  for(const [probe,copy] of copies)if(!probes.includes(probe)){scene.remove(copy);copies.delete(probe)}
- }
- return {act,update,root}
-}
+const {sin,cos,PI,hypot}=Math
 
 // Photo-textured relief meshes. The chroma silhouette gives the contact
 // perimeter; measurements along the skeleton define shoulder, leg and head depth.
@@ -214,7 +112,8 @@ export function casualties({scene,ground,blockers,contact}){
    g.computeVertexNormals()
    return g
   })
-  const fallen=shape(scene,mergeGeometries(bodies),fabric)
+  const fallen=new T.Mesh(mergeGeometries(bodies),fabric)
+  scene.add(fallen)
   fallen.name='Recovery crew';fallen.castShadow=true;fallen.receiveShadow=false
   fallen.layers.enable(1)
  })

@@ -46,13 +46,63 @@ test('the door requires a brief pulse of light during selection',()=>{
  }
 })
 
-import {mirrorPlane} from './mirror.mjs'
-test('the double mirrors positions and headings across the same plane',()=>{
- const m=mirrorPlane(0,32,2,24)
- const near=(a,b)=>assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1])<1e-9)
- near(m.point(0,32),[2,24])
- near(m.point(1,28),[1,28])
- near(m.direction(2,-8),[-2,8])
- near(m.direction(8,2),[8,2])
- for(const p of [[7,-18],[1,33],[-21,4]])near(m.point(...m.point(...p)),p)
+import {walker,footing} from './footing.mjs'
+const flat=()=>1
+function hike(floor=flat,blockers=[]){
+ const m=walker(flat,floor,blockers),p={x:0,y:1,z:0}
+ m.reset(p)
+ function move(frames,right=0,forward=1,run=false,yaw=0){
+  for(let i=0;i<frames;i++){
+   m.step(p,yaw,right,forward,run,16,.01)
+  }
+ }
+ return {m,p,move}
+}
+test('uninterrupted travel across open ground stops at a solid obstacle',()=>{
+ const {p,move}=hike(flat,[[0,-60,.5]])
+ move(3000)
+ assert.ok(p.z < -55)
+ move(800)
+ assert.ok(p.z>=-59.25&&p.z< -59.2)
+})
+test('rock triangles give footing, a running fall and a clean jump',()=>{
+ const points=[[-.8,1.3,-2.4],[.8,1.3,-2.4],[0,1.3,-3]]
+ const floor=footing(flat,[[0,-2.7,1,{count:3,getX:i=>points[i][0],getY:i=>points[i][1],getZ:i=>points[i][2]}]])
+ assert.equal(floor(0,-2.5),1.3)
+ assert.equal(floor(0,-2),1)
+ for(const leap of [false,true]){
+  const {m,p,move}=hike(floor)
+  move(24,0,1,true)
+  if(leap)m.leap()
+  move(75,0,1,true)
+  assert.equal(m.fall>.5,!leap)
+  move(170)
+  assert.ok(p.z< -3&&!m.fall&&!m.air)
+ }
+})
+
+import {exposures} from './exposure.mjs'
+test('exposures are isolated, bounded and hold one image each',()=>{
+ const e=exposures(()=>0)
+ let last=0,count=0
+ for(let i=0;i<9000;i++){
+  e.step(.01,true,0)
+  assert.ok(e.light<=1&&e.ghost>=0&&e.ghost<1)
+  if(e.capture){
+   assert.ok(count?i-last>=1500:i>=600)
+   last=i;count++
+  }
+ }
+ assert.ok(count>=5)
+})
+test('disabling flashes clears the imprint and delays the next burst',()=>{
+ const e=exposures(()=>0)
+ for(let i=0;i<65;i++)e.step(.1,true,0)
+ assert.ok(e.ghost>0)
+ e.step(.01,false,0)
+ assert.ok(!e.capture&&!e.ghost&&!e.light)
+ for(let i=0;i<50;i++){
+  e.step(.1,true,0)
+  assert.equal(e.light,0)
+ }
 })

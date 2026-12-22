@@ -218,7 +218,7 @@ export function create(ctx){
   k.put(rod(.034,.02),'#b1b1a6',[.325,1.1,.38,PI/2],1);k.put(box(.005,.036,.024,.001),'#050505',[.325,1.1,.384]);k.put(box(.11,.075,.02),'#141515',[.325,.72,.376],.8)
   k.put(pipe([[-.3,.09,-.36],[-.42,.05,-.5],[-.38,.06,-.72],[-.62,-.06,-.95]],.012,14,5),'#0f0f0f')
   const map=shopfront('full')
-  const pic=new T.Mesh(new T.PlaneGeometry(.64,1.16),new T.MeshPhongMaterial({map,emissiveMap:map,emissive:0xb9c2a4,emissiveIntensity:.34,color:0x9a9a9a,specular:0x8c9999,shininess:90}))
+  const pic=new T.Mesh(new T.PlaneGeometry(.64,1.16),new T.MeshPhongMaterial({map,emissiveMap:map,emissive:0xb9c2a4,emissiveIntensity:.34,color:0x5e5e5e,specular:0x222828,shininess:70}))
   pic.position.set(-.125,1.06,.362)
   return {pic,parts:[k.mesh(),pic],alts:[{make:()=>shopfront('lone'),text:'one left'},{make:()=>shopfront('shoes'),text:'it is only selling shoes'}]}
  }
@@ -289,7 +289,7 @@ export function create(ctx){
   k.put(pipe([[.2,.12,-.36],[.3,.03,-.5],[.15,.02,-.7],[.35,-.05,-.95]],.007,14,5),'#0c0c0c')
   const g=new T.PlaneGeometry(.5,.385,10,8),p=g.attributes.position
   for(let i=0;i<p.count;i++)p.setZ(i,.05*(1-(p.getX(i)/.25)**2*.5-(p.getY(i)/.19)**2*.5))
-  const pic=new T.Mesh(g.translate(-.085,.303,.2),new T.MeshBasicMaterial({map:glass,color:0x6f7a80}))
+  const pic=new T.Mesh(g.translate(-.085,.303,.2),new T.MeshBasicMaterial({map:glass,color:0xa4b0b4}))
   return {parts:[k.mesh(),pic]}
  }
 
@@ -485,7 +485,7 @@ export function create(ctx){
    d.put(box(w,h,.018),wood,[c,y,-.004],.5)
    for(const x of [c-w/2+.035,c+w/2-.035])d.put(box(.07,h,.03),wood,[x,y,0],.6)
    for(const v of [y-h/2+.05,y-.18,y+h/2-.05])d.put(box(w,.09,.03),wood,[c,v,0],.6)
-   for(const [v,t] of [[y+.34,.78],[y-.47,.38]])d.put(box(w-.2,t,.024,.012),'#583822',[c,v,.002],.7)
+   for(const [v,t] of [[y+.34,.78],[y-.47,.38]])d.put(box(w-.2,t,.024,.012),'#583822',[c,v,.002],.35)
    d.put(new T.SphereGeometry(.018,10,8),'#9a8650',[-s*(w-.035),1,.036],1,.2)
    const o=d.mesh();o.position.set(s*(W/2-.004),0,D/2+.012);return o
   })

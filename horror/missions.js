@@ -210,11 +210,15 @@ export function create(ctx){
   return '↑↗→↘↓↙←↖'[(round(a*4/PI)%8+8)%8]+' '+round(far(o))+'m'
  }
 
- // Lines said one after another, so they do not overwrite each other.
- const queue=[]
- const say=(text,after=0)=>queue.push([s.elapsed+after,text])
+ // Lines in the order they fall due, each left up long enough to read.
+ const queue=[];let quietUntil=0
+ function say(text,after=0){
+  if(queue.some(q=>q[1]===text))return
+  queue.push([s.elapsed+after,text]);queue.sort((a,b)=>a[0]-b[0])
+ }
  function speak(){
-  if(queue.length&&!(s.dead>0)&&s.elapsed>=queue[0][0])ctx.say(queue.shift()[1])
+  if(!queue.length||s.dead>0||s.elapsed<max(quietUntil,queue[0][0]))return
+  ctx.say(queue.shift()[1]);quietUntil=s.elapsed+1.6
  }
  function finish(errand,line){
   errand.done=true;ctx.record(line);say(line)
@@ -282,6 +286,7 @@ export function create(ctx){
   if(e.code!=='KeyE'||e.repeat)return
   const a=action()
   if(a){e.stopPropagation();a.run()}
+  else if(act===3&&playing)e.stopPropagation()   // or E at the door would climb the tower mid-tape
  },true)
  addEventListener('keyup',e=>{if(e.code==='KeyE')holding=false},true)
  addEventListener('blur',()=>{holding=false})
