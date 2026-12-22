@@ -39,3 +39,16 @@ export function relief(x,z){
  h+=bump(x,z,74,-34,3.2,3.2,15)+bump(x,z,80,-27,2.4,2.4,10)+bump(x,z,-70,58,3,3,13)+bump(x,z,-12,86,2.6,2.6,11)+bump(x,z,68,62,2.8,2.8,9)
  return h
 }
+// Walkable sea crossings: island.js takes max(ground, crossing). The tidal causeway of
+// stepping stones built by places.js (west shore to the islet), and the islet itself.
+export function crossing(x,z){
+ let h=-99
+ const t=(-46-x)/1.42
+ if(t>-1&&t<22){
+  const zc=20.4+.012*t*t+.5*sin(.7*t),d=abs(z-zc)
+  h=.27-max(0,d-.95)*1.3
+ }
+ const u=((x+76)/4.7)**2+((z-25)/3.7)**2
+ if(u<1)h=max(h,.12+1.12*Math.sqrt(1-u))
+ return h
+}
