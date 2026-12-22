@@ -2,6 +2,7 @@ import {tick,inBurn,beat} from './burn.mjs'
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {regions,zone,borders,exposure} from './laws.mjs'
+import {initHorror} from './horror/index.js'
 import skyURL from './breach.png'
 import soilURL from './sand.png'
 const $=s=>document.querySelector(s), menu=$('dialog')
@@ -533,6 +534,15 @@ function burnFrame(dt){
  return swell
 }
 
+// Horror layer hook. Everything frightening lives in ./horror.
+const horror=initHorror({T,scene,cam,ground,zone,regions,player,torch,blockers,relays,door,say,record,burnMode,
+ tower:{x:X,z:Z,h:H},
+ kill(clue){
+  if(dead||top||ending)return
+  if(burnMode)return burnDeath('taken')
+  discoveries.add(clue);dead=2.8;syncing=0;keys.clear();notes=false
+  say('END OF TAPE  /  '+String(take).padStart(2,'0')+'   ·   '+clue)
+ }})
 window.onhashchange=()=>location.reload()
 let last=performance.now()
 function frame(now){
@@ -545,6 +555,7 @@ function frame(now){
   else for(let i=0;i<4&&!dead;i++){move(dt/4);updateProbes(dt/4);survival(dt/4)}
   hud()
   }
+  horror.update({dt,elapsed,yaw,pitch,loc,speed,value,take,dead,top,won,foreign,muted})
  }
  cam.position.copy(player);cam.position.y+=1.61+.032*sin(walking)+.009*sin(elapsed*2)
  cam.rotation.set(pitch+.002*sin(elapsed*1.8),yaw,.004*sin(walking*.5),'YXZ')
