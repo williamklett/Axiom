@@ -20,7 +20,7 @@ export function relief(x,z){
  const edge=ss(34,46,r)
  let h=0
  // The Head: a long east-west ridge, terraced, steep on its seaward side.
- const head=bump(x,z,8,-56,22,9,8.5)*(z<-56?exp(-.6*(((z+56)/5)**2))+.25:1)
+ const head=bump(x,z,8,-56,22,9,8.5)*(z<-56?.25+.75*exp(-.6*(((z+56)/5)**2)):1)
  h+=shelf(head,1.7,.16)
  // East knolls.
  h+=bump(x,z,50,-12,6,6,3.6)+bump(x,z,53,4,5,7,4.4)+bump(x,z,47,17,7,5,3)

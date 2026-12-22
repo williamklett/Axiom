@@ -926,10 +926,10 @@ export function create(ctx){
     float heave(vec2 w,float amp,float run,float rim){
      vec2 d=aFlow.xy;float a=dot(w,d),b=dot(w,vec2(-d.y,d.x));
      a+=1.1*ns(vec2(b*.45,a*.3-run*.1))+.35*ns(w*1.3);
-     float ridge=1.-abs(2.*fract(a*.52-run*.52)-1.);ridge=ridge*ridge*(3.-2.*ridge);
+     float ridge=1.-abs(2.*fract(a*.74-run*.74)-1.);ridge=ridge*ridge*(3.-2.*ridge);
      float slump=ns(vec2(a*.38-run*.3,b*.5)+9.),grain=ns(vec2(a*2.6-run*2.,b*2.9));
      float edge=1.-smoothstep(.62,1.,rim+.16*(ns(w*.9)-.5));
-     return edge*amp*${C.rise.toFixed(2)}*(.30+.72*ridge-.62*smoothstep(.5,.8,slump)+.13*grain)-.07*(1.-amp*edge);
+     return edge*amp*${C.rise.toFixed(2)}*(.30+.72*ridge-.62*smoothstep(.5,.8,slump)+.13*grain+.10*abs(fract(a*2.7-run*2.7+.6*ns(w*.8))*2.-1.))-.07*(1.-amp*edge);
     }
    `+sh.vertexShader.replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
     int patchId=int(aFlow.w+.5);float am=uAmp[patchId],rn=uRun[patchId];vec2 w0=position.xz;

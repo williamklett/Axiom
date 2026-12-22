@@ -10,7 +10,7 @@ const {sin,cos,hypot,atan2,PI,max,min,abs,floor}=Math,TAU=2*PI
 
 // Seconds, metres, metres per second, degrees where named so.
 export const TUNE={
- grace:20,settle:2.5,drain:2,          // quiet start of a take; time inside before a law bites; recovery rate
+ grace:45,settle:2.5,drain:2,          // quiet start of a take; time inside before a law bites; recovery rate
  moving:1,                             // the base game's own line between still and moving
  deaths:2,learned:30,                  // deaths that earn a clearer tell; seconds survived that end it for good
  head:{kill:4.5,back:100,stones:15,gap:3.3,tufts:150,rags:16},

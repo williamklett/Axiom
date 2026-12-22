@@ -206,7 +206,7 @@ export function create(ctx){
      #ifdef USE_CLEARCOAT
      material.clearcoat*=gl_FrontFacing?shine*gloss*(.35+.65*flow+.3*film.b)*(1.-.8*smoothstep(0.,.3,tear)):0.;
      #endif
-     material.specularColor*=gl_FrontFacing?shine:.1;`)
+     material.specularColor*=gl_FrontFacing?shine:.1;material.specularF90*=gl_FrontFacing?shine:.1;`)
   }
   m.customProgramCacheKey=()=>'hunter'+(solid?1:0)+inner+scale+runs+head+body+vert
   return m
@@ -442,7 +442,7 @@ export function create(ctx){
   const drip=drips(root,14)
   for(let i=0;i<14;i++){const a=i*2.4;drip.from.set([sin(a)*.29,.4,cos(a)*.24,0],i*4)}
   return {root,body,legs,arms,s,rest,ang,tag,coat,hollow,f,limbs,cups,limb,bends,RR,CC,S,N,puff,puffGeo,cloud,steam,steamMat,scraps,fly,stain,drip,tear,
-   wait:9,stale:true,swell:0,limpid:0,last:'wave'}
+   wait:9,stale:true,swell:0,limpid:0,last:'wave',flow:0,rate:1}
  }
  // mode, phase and energy come from the rules; everything else here is looks.
  // `near` metres, t seconds left in a timed mode, going>0 while it walks.
@@ -488,6 +488,7 @@ export function create(ctx){
   const {s,rest,ang,tag,f,limb,bends,RR,CC,S,cups,arms}=o,P=s.pos,time=phase*.9
   const calm=mode==='wave',strain=calm?clamp(held/W.hold):0,burst=ash?1-(1-ash)**5:0
   // Bulges: something shifts under the cloth, slowly, and the cloth settles after it.
+  o.rate+=((mode==='wind'||mode==='point'?0:energy)-o.rate)*ease(6,dt);o.flow+=o.rate*dt // held poses stop dead
   const open=.075*crowd*(calm?.75+.25*sin(time*.7):1.25),big=(calm?.05:.07)*crowd*(1-.6*strain)
   o.swell+=(big-o.swell)*ease(4,dt);o.limpid+=(open-o.limpid)*ease(4,dt)
   const lift=clamp((abs(arms[0].lz)-1.1)/1.4),lift2=clamp((abs(arms[1].lz)-1.1)/1.4)
@@ -520,7 +521,7 @@ export function create(ctx){
    const cuff=b.i>6,arm=cuff?arms[b.i-7]:null,w=time*b.w+b.p,sw=sin(w),cw=cos(w*.71+1)
    let tb,tm,tc,tl=1,tg=0,tq=0,k=5
    if(mode==='point'){tb=-1.12+.1*(b.i%3);tm=1.2-.1*(b.i%3);tc=.05;tl=1.3;k=13}
-   else if(mode==='wind'){tb=-1.5+.12*(b.i%3);tm=.55-.3*(b.i%2);tc=.55+.5*(b.i*2%3);tl=1.05+.1*(b.i%3);k=4}
+   else if(mode==='wind'){tb=-1.5+.12*(b.i%3);tm=.75-.45*(b.i%2);tc=.7+.5*(b.i*2%3);tl=1.05+.1*(b.i%3);tq=1.5;k=4}
    else if(ash){tb=-1.5;tm=-.3;tc=.9;tl=1.25;k=16}
    else if(!calm){tb=-.6-.35*sw;tm=.35+.5*cw;tc=.6+.9*sin(w*1.7);tl=1.12;tq=.9;k=7}
    else{ // coil, uncoil, rest across one another
@@ -554,7 +555,7 @@ export function create(ctx){
      let c=cos(bend),n=sin(bend),ax=tx*c+ux*n,ay=ty*c+uy*n,az=tz*c+uz*n
      ux=ux*c-tx*n;uy=uy*c-ty*n;uz=uz*c-tz*n;tx=ax;ty=ay;tz=az
      // a slow sideways wave, then its own weight
-     const la=b.q*.13*sin(time*1.15+b.p-t*4.5),bx=ty*uz-tz*uy,by=tz*ux-tx*uz,bz=tx*uy-ty*ux
+     const la=b.q*.13*sin(o.flow+b.p-t*4.5),bx=ty*uz-tz*uy,by=tz*ux-tx*uz,bz=tx*uy-ty*ux
      tx+=bx*la;ty+=by*la-b.g*ds*(.4+t*1.4);tz+=bz*la
      n=hypot(tx,ty,tz);tx/=n;ty/=n;tz/=n
      n=ux*tx+uy*ty+uz*tz;ux-=tx*n;uy-=ty*n;uz-=tz*n;n=hypot(ux,uy,uz)||1;ux/=n;uy/=n;uz/=n
