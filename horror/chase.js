@@ -18,7 +18,7 @@ export const TUNE={
  touch:1.1,           // contact distance
  othersBusy:.35,      // hold back while another module's threat is above this
  player:{walk:3.9,run:7,moving:1,step:1.185},      // from island.js and laws.mjs
- body:{radius:.3,shore:.3,detour:.55,swerve:1.25}, // steering, and the lowest ground it treads
+ body:{radius:.3,shore:.3,detour:.55,recall:2.5,swerve:1.25}, // steering, and the lowest ground it treads
  stretch:{near:15,min:.27},                        // long ground is long for hunters too
  runner:{
   first:60,firstSpread:15,near:40,far:56,view:.85,resolve:2, // appearing
@@ -148,7 +148,7 @@ export function create(ctx){
  const pan=h=>clamp(((h.x-player.x)*cy-(h.z-player.z)*sy)/(dist(h)+1),-1,1)
  const facing=h=>(-(h.x-player.x)*sy-(h.z-player.z)*cy)/(dist(h)+1e-3) // 1 = dead centre
  function blocked(x,z,pad){
-  for(let i=0;i<blockers.length;i++){const b=blockers[i];if(hypot(x-b[0],z-b[1])<b[2]+pad)return true}
+  for(let i=0;i<blockers.length;i++){const b=blockers[i],dx=x-b[0],dz=z-b[1],r=b[2]+pad;if(dx*dx+dz*dz<r*r)return true}
   return false
  }
  // Does anything of at least radius `big` stand between h and the player?
@@ -157,7 +157,8 @@ export function create(ctx){
   for(let i=0;i<blockers.length;i++){
    const b=blockers[i];if(b[2]<big)continue
    const q=clamp(((b[0]-player.x)*dx+(b[1]-player.z)*dz)/l2)
-   if(hypot(player.x+dx*q-b[0],player.z+dz*q-b[1])<b[2])return true
+   const ex=player.x+dx*q-b[0],ez=player.z+dz*q-b[1]
+   if(ex*ex+ez*ez<b[2]*b[2])return true
   }
   return false
  }
@@ -195,9 +196,12 @@ export function create(ctx){
   }
   h.moved=hypot(h.x-ox,h.z-oz);h.phase+=h.moved*2.65
   if(h.moved<speed*dt*.45){ // stopped by something: pick a side, or change sides
-   if(h.detour>0)h.side=-h.side
-   else{h.side=random()<.5?-1:1;h.a=want+h.side*B.swerve}
-   h.detour=B.detour
+   const since=B.detour-h.detour
+   if(since<.15)return             // give the last swerve a moment to work
+   const aim=h.detour>0?want-h.side*B.swerve:want
+   if(h.detour>0)h.side=-h.side    // this side is shut too
+   else if(since>B.recall)h.side=random()<.5?-1:1 // a new rock; otherwise keep going round the same way
+   h.detour=B.detour;h.a=aim+h.side*B.swerve
   }
  }
  const toPlayer=h=>atan2(player.x-h.x,player.z-h.z)

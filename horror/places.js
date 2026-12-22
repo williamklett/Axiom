@@ -244,11 +244,13 @@ export function create(ctx){
   const P=place('trawler',-2.58,6.6,1.9),{at,box,rod}=P,L=13,D=2.9,roll=1.7
   const tilt=clamp((at(5,0)-at(-5,0))/10,-.12,.12),lie=g=>g.rotateX(roll).translate(0,1.55,-1.45).rotateZ(tilt)
   const h=(x,y)=>y+x*tilt
-  for(const [a,b,color] of [[-1,-.86,IVORY],[-.86,-.5,DARK],[-.5,.5,RUST],[.5,.86,DARK],[.86,1,IVORY]]){
+  for(const [a,b,color] of [[-1,-.86,IVORY],[-.86,-.34,DARK],[-.34,.34,RUST],[.34,.86,DARK],[.86,1,IVORY]]){
    P.add(lie(skin(L,4.4,D,a,b)),color)
    P.add(lie(skin(L,4.4,D,a,b,.07)),WOOD,0,0,0,{shade:()=>.3})
   }
   P.add(lie(stern(L,4.4,D)),DARK)
+  for(const y of [-.66,-.34,0,.34,.66])P.add(lie(skin(L,4.4,D,y-.012,y+.012,-.025)),y?RUST:IRON,0,0,0,{shade:()=>.6}) // plate seams
+  P.add(lie(new T.BoxGeometry(10.2,.34,.12).translate(-1.2,-.12,0)),IRON) // keel
   for(let i=0;i<7;i++){ // ribs
    const x=-4.8+i*1.35,w=2.2*(x<.65?1:cos(((x/L-.05)/.45)**1.7*PI/2))-.1
    let last=null

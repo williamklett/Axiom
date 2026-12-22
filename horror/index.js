@@ -42,7 +42,20 @@ export function initHorror(ctx){
  //   hides   [{x,z,r}]  places where a hunter loses sight of the player (places.js fills it)
  //   threat  0..1       any hunter may raise it each frame with Math.max; index.js decays it
  //   safeUntil          elapsed time before which nothing may kill (set on each new take)
- ctx.shared={hides:[],threat:0,safeUntil:45}
+ //   claim(name,now)    ask for the stage. Only one hunter may be actively hunting at a time,
+ //                      and after one leaves, the island is quiet for a rest before the next.
+ //                      Returns true if granted (or already held by name). Call each frame while hunting.
+ //   release(name,now)  leave the stage; starts the rest. Unrenewed claims lapse after 3 s.
+ const stage={by:null,seen:0,restUntil:0}
+ ctx.shared={hides:[],threat:0,safeUntil:45,
+  claim(name,now){
+   if(stage.by&&now-stage.seen>3){stage.by=null;stage.restUntil=now+50}
+   if(stage.by===name){stage.seen=now;return true}
+   if(stage.by||now<stage.restUntil)return false
+   stage.by=name;stage.seen=now;return true
+  },
+  release(name,now){if(stage.by===name){stage.by=null;stage.restUntil=now+50+Math.random()*40}},
+  onStage:()=>stage.by}
  const live=[]
  let take=0
  for(const [name,mod] of Object.entries({places,entities,chase,sea,living,anomalies,missions,tape,score,space})){

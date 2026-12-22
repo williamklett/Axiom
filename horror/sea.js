@@ -17,7 +17,7 @@ const TUNE={
   width:13,length:26,lift:.07},
  tide:{from:.5,full:.95,reach:6,speed:1.1,lap:.35,hz:12,half:9,cols:17,rows:9,under:1.8,lift:.055},
  arm:{at:1,band:6,kill:7,grace:45,after:.3,
-  warn:3,rise:1.7,fall:.45,hold:.7,back:2.8,
+  warn:4,rise:1.7,fall:.45,hold:.7,back:2.8,
   offshore:7,follow:8,length:17,base:1.2,tip:.1,depth:2,hz:15,
   rings:44,sides:14,suckers:19,
   // Angle of each stretch of the arm from vertical, root to tip; positive leans inland.
