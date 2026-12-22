@@ -169,3 +169,30 @@ test('chase figures have full silhouettes and independent limb pivots',()=>{
   if(!runner)assert.equal(model.userData.lamp.visible,false)
  }
 })
+
+import {echo} from './horror/sounder.mjs'
+test('the Sounder repeats five heel strikes in time, then adds a late sixth',()=>{
+ assert.deepEqual(echo([2]),[])
+ assert.deepEqual(echo([1,2,2.5,3,3.25,3.75]),[0,.5,1,1.25,1.75,2.57])
+})
+
+import {create as createSounder} from './horror/sounder.mjs'
+test('the hoist answers once, withdraws and keeps clear of active hunts',()=>{
+ const scene=new T.Scene(),notes=[]
+ let hunting=false
+ const sounder=createSounder({scene,player:new T.Vector3(),ground:()=>0,blockers:[],
+  shared:{onStage:()=>hunting},record:n=>notes.push(n),surfaces:{plate:new T.Texture(),lime:new T.Texture(),halo:new T.Texture()}})
+ const bell=scene.getObjectByName('Sounder')
+ function advance(from,to,take){
+  for(let i=from;i<to;i++)sounder.update({take,elapsed:i/20,dt:.05,yaw:0,muted:true,heel:Math.min(18,Math.floor(i/10))})
+ }
+ advance(0,180,1)
+ assert.equal(bell.visible,true)
+ assert.equal(notes.length,0)
+ advance(180,400,1)
+ assert.equal(notes.length,1)
+ assert.equal(bell.visible,false)
+ hunting=true
+ advance(400,580,2)
+ assert.equal(bell.visible,false)
+})

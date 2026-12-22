@@ -838,7 +838,8 @@ function burnFrame(dt){
 }
 
 // Horror layer hook. Everything frightening lives in ./horror.
-const horror=initHorror({T,scene,contact,sedge,scrub,surfaces:{lime,bark:bark.map,wrack,halo:halo.material.map},cam,ground,zone,regions,player,torch,blockers,relays,door,say,record,burnMode,music:audio,
+const horror=initHorror({T,scene,contact,sedge,scrub,surfaces:{lime,plate,bark:bark.map,wrack,halo:halo.material.map},cam,ground,zone,regions,player,torch,blockers,relays,door,say,record,burnMode,music:audio,
+ footAudio:()=>context,
  tower:{x:X,z:Z,h:H},
  lift(v){gait.vy=v},
  kill(clue){
@@ -874,7 +875,7 @@ function frame(now){
   else for(let i=0;i<4&&!dead;i++){move(dt/4);updateProbes(dt/4);survival(dt/4)}
   hud()
   }
-  horror.update({dt,elapsed,yaw,pitch,loc,speed,value,take,dead,top,won,foreign,muted})
+  horror.update({dt,elapsed,heel:Math.floor(gait.phase/PI),yaw,pitch,loc,speed,value,take,dead,top,won,foreign,muted})
  }
  const ecology=flora.update(elapsed,player)
  epoch=ecology.generation

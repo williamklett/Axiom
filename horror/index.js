@@ -33,6 +33,7 @@ import * as anomalies from './anomalies.js'
 import * as tape from './tape.js'
 import * as space from './space.js'
 import * as chase from './chase.js'
+import * as sounder from './sounder.mjs'
 import * as sea from './sea.js'
 import * as places from './places.js'
 import * as living from './living.js'
@@ -65,7 +66,7 @@ export function initHorror(ctx){
   onStage:()=>stage.by}
  const live=[]
  let take=0
- for(const [name,mod] of Object.entries({places,entities,chase,sea,living,zones,anomalies,missions,tape,score,space})){
+ for(const [name,mod] of Object.entries({places,entities,chase,sea,sounder,living,zones,anomalies,missions,tape,score,space})){
   try{live.push({name,inst:mod.create(ctx)})}
   catch(e){console.warn('horror/'+name+' failed to start',e)}
  }
