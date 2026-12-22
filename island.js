@@ -1,3 +1,9 @@
+import {recorder} from './camera.js'
+import barkURL from './materials/bark.webp'
+import limestoneURL from './materials/lime.webp'
+import steelURL from './materials/door.webp'
+import grassURL from './materials/sedge.webp'
+import leavesURL from './materials/scrub.webp'
 import {tick,inBurn,beat} from './burn.mjs'
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -11,7 +17,8 @@ const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
 const scene=new T.Scene(), cam=new T.PerspectiveCamera(69,1,.045,350)
 const gl=new T.WebGLRenderer({antialias:true})
 document.body.prepend(gl.domElement)
-onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();gl.setPixelRatio(Math.min(devicePixelRatio,1.35));gl.setSize(innerWidth,innerHeight)}
+const recordFrame=recorder(gl)
+onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();gl.setPixelRatio(Math.min(devicePixelRatio,1.35,Math.sqrt(2450000/(innerWidth*innerHeight))));gl.setSize(innerWidth,innerHeight)}
 onresize()
 scene.fog=new T.FogExp2(0x647475,.014)
 scene.add(new T.HemisphereLight(0xc4cfd9,0x676152,.89))
@@ -32,14 +39,17 @@ function texture(url){
  return map
 }
 const sky=texture(skyURL),soil=texture(soilURL)
+T.DefaultLoadingManager.onLoad=()=>{sun.shadow.needsUpdate=true}
 function mesh(geo,mat,x=0,y=0,z=0){
  const m=new T.Mesh(geo,mat);m.position.set(x,y,z);scene.add(m);return m
 }
 // Sample the same radiance in the sky and in the wave reflections.
-const breath={value:1}
+const breath={value:1},haze={value:scene.fog.color},density={value:scene.fog.density}
+const marineLight={sky:{value:sky},radiance:breath,haze,density}
 const heavens=`
 uniform sampler2D sky;
-uniform float radiance;
+uniform float radiance,density;
+uniform vec3 haze;
 vec3 skyLight(vec3 d){
  float u=.5+atan(d.x,-d.z)/6.283185;
  float v=min(.996,.405+.379*asin(clamp(d.y,-1.,1.)));
@@ -52,10 +62,12 @@ vec3 skyLight(vec3 d){
  float power=smoothstep(.09,.76,max(c.r,c.g));
  c*=mix(.76,1.36*radiance,power);
  c+=power*vec3(.01,.064,.065)*smoothstep(.44,.56,u);
- return mix(vec3(.11,.16,.16),c,smoothstep(-.025,.11,d.y));
+ float veil=smoothstep(.014,.034,density);
+ c*=mix(vec3(1.),vec3(.65,.17,.46),veil);
+ return mix(haze,c,smoothstep(-.025,.11+.16*veil,d.y));
 }`
 const dome=mesh(new T.SphereGeometry(230,64,32),new T.ShaderMaterial({
- side:T.BackSide,uniforms:{sky:{value:sky},radiance:breath},
+ side:T.BackSide,uniforms:marineLight,
  vertexShader:`varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
  fragmentShader:heavens+`
  varying vec3 dir;void main(){gl_FragColor=vec4(skyLight(normalize(dir)),1.);
@@ -64,7 +76,12 @@ const dome=mesh(new T.SphereGeometry(230,64,32),new T.ShaderMaterial({
 }))
 const matte=(color,opts)=>new T.MeshLambertMaterial({color,...opts})
 const bright=color=>new T.MeshBasicMaterial({color})
-const metal=matte(0x282728), wood=matte(0x493a2d), rust=matte(0x75402b), ivory=matte(0xc1bbab)
+const lime=texture(limestoneURL),plate=texture(steelURL)
+function worn(color,map,bumpScale,specular=0x333333){
+ return new T.MeshPhongMaterial({color,map,bumpMap:map,bumpScale,specular,shininess:22})
+}
+const metal=worn(0x514941,lime,.019),rust=worn(0xac5c37,lime,.04),ivory=worn(0xe4ddd5,lime,.02)
+const wind={value:0}
 const box=(x,y,z,w,h,d,m)=>mesh(new T.BoxGeometry(w,h,d),m,x,y,z)
 const cyl=(x,y,z,r,h,m,b=r)=>mesh(new T.CylinderGeometry(r,b,h,32),m,x,y,z)
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(x,b))
@@ -85,32 +102,68 @@ for(let i=0;i<pts.count;i++){
 }
 soil.repeat.set(26,26)
 terrain.setAttribute('color',new T.Float32BufferAttribute(colors,3));terrain.computeVertexNormals()
-const sand=new T.MeshPhongMaterial({map:soil,vertexColors:true,bumpMap:soil,bumpScale:.055,specular:0x535858,shininess:24})
+const sand=new T.MeshPhongMaterial({map:soil,vertexColors:true,bumpMap:soil,bumpScale:.125,specular:0x797e7e,shininess:40})
 mesh(terrain,sand).receiveShadow=true
-const sea=mesh(new T.PlaneGeometry(360,360,240,240).rotateX(-PI/2),new T.ShaderMaterial({
- uniforms:{time:{value:0},radiance:breath,sky:{value:sky}},
+// Sample actual bottom elevation for the changing width of the surf.
+const bed=new T.DataTexture(Float32Array.from({length:pts.count},(_,i)=>pts.getY(i)),249,249,T.RedFormat,T.FloatType)
+bed.needsUpdate=true
+const sea=mesh(new T.PlaneGeometry(360,360,360,360).rotateX(-PI/2),new T.ShaderMaterial({
+ uniforms:{...marineLight,time:wind,bed:{value:bed}},
  vertexShader:`uniform float time; varying vec3 p;
- void main(){p=position;p.y+=.12*sin(p.x*.8+time*1.8)+.07*cos(p.z*1.5+p.x+time);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
- fragmentShader:heavens+`uniform float time;varying vec3 p;
- void main(){vec2 uv=p.xz;float a=0.;for(int i=1;i<7;i++){
- float k=float(i);a+=sin(uv.x*k*k+time*k+sin(uv.y*k+time)*2.)/k;uv=mat2(.8,.6,-.6,.8)*uv;}
- vec3 v=normalize(p-cameraPosition);vec3 r=reflect(v,normalize(vec3(.14*a,1.,.09*sin(a*4.))));
- vec3 c=skyLight(normalize(vec3(r.x,abs(r.y),r.z)));
- gl_FragColor=vec4(mix(vec3(.012,.036,.04)+c*.65,vec3(.10,.13,.14),smoothstep(12.,98.,distance(cameraPosition,p))),1.);
- #include <colorspace_fragment>
+ void main(){
+  p=position;
+  p.y+=.155*sin(p.x*.66+time*1.82+.4*sin(p.z*.75))+.068*cos(p.z*.86+p.x*.72+time*1.19);
+  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+ }`,
+ fragmentShader:heavens+`
+ uniform float time;
+ uniform sampler2D bed;
+ varying vec3 p;
+ float hash(vec2 s){
+  vec3 a=fract(s.xyx*vec3(.1031,.1030,.0973));a+=dot(a,a.yzx+33.33);
+  return fract((a.x+a.y)*a.z);
+ }
+ float swell(vec2 s){
+  vec2 f=fract(s),i=floor(s);f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);
+ }
+ float bottom(vec2 point){
+  vec2 st=clamp(124.+point*2.,0.,247.99);
+  ivec2 i=ivec2(st);
+  vec2 f=fract(st);
+  return mix(mix(texelFetch(bed,i,0).r,texelFetch(bed,i+ivec2(1,0),0).r,f.x),
+   mix(texelFetch(bed,i+ivec2(0,1),0).r,texelFetch(bed,i+ivec2(1),0).r,f.x),f.y);
+ }
+ void main(){
+  vec2 u=p.xz;float depth=p.y-bottom(u);
+  float t=time*.75;
+  vec2 flow=vec2(t,.19*t);
+  float chop=swell(u*vec2(2.7,.6)+flow*3.);
+  float ripple=swell(u*5.-flow*1.5+chop);
+  float fine=swell(u*22.+flow*2.+ripple);
+  float breakers=swell(u*vec2(.8,1.4)-flow);
+  vec2 tilt=vec2(.12*cos(u.x*.66+t*2.43),-.055*sin(u.y*.86+u.x*.72+t*1.59));
+  tilt+=vec2(chop-.5,ripple-.5)*.25+.075*(fine-.5);
+  vec3 v=normalize(p-cameraPosition),n=normalize(vec3(-tilt.x,1.,-tilt.y));
+  vec3 r=reflect(v,n);
+  float fresnel=.08+.74*pow(1.-max(0.,dot(-v,n)),4.);
+  vec3 c=skyLight(normalize(vec3(r.x,abs(r.y),r.z)));
+  vec3 water=mix(vec3(.017,.052,.052),c*.65,fresnel);
+  float foam=1.-smoothstep(.02,.26,depth+.12*(chop+ripple-1.)+.065*(fine-.5));
+  foam+=smoothstep(.61,.87,.47*breakers+.3*ripple+.23*fine)*smoothstep(.04,.17,p.y);
+  water=mix(water,vec3(.44,.49,.47)*(.41+.59*fine),clamp(foam,0.,1.));
+  gl_FragColor=vec4(mix(water,haze,smoothstep(.16,1.57,distance(cameraPosition,p)*density)),1.);
+  #include <colorspace_fragment>
  }`
 }))
 // Weathered masonry, darkened where rain runs down from the gallery.
-const canvas=document.createElement('canvas');canvas.width=canvas.height=1024
-const ctx=canvas.getContext('2d')
-ctx.fillStyle='#aaa89b';ctx.fillRect(0,0,1024,1024)
-for(let i=0;i<46000;i++){
- ctx.fillStyle='rgba(35,29,18,'+rand()*.14+')'
- ctx.fillRect(rand()*1024,rand()**1.6*1024,1+rand()*4,rand()**5*73+2)
-}
-const plaster=new T.CanvasTexture(canvas);plaster.colorSpace=T.SRGBColorSpace
+const plaster=texture(limestoneURL)
+plaster.repeat.set(3,2.7)
+// Keep the terrain scatter independent of visual quality and asset loading.
+function skipLayout(count){for(let i=0;i<count;i++)rand()}
+skipLayout(46000*5)
 const X=6,Z=-16,H=ground(X,Z)
-cyl(X,H+7,Z,2.15,16,matte(0xffffff,{map:plaster}),3.35)
+cyl(X,H+7,Z,2.15,16,worn(0xe8e2d7,plaster,.043,0x252321),3.35)
 for(const [y,r,h,m] of [[0,3.52,1.7,metal],[14.8,2.42,.48,metal],[15.25,2.9,.35,metal],[15.6,1.8,.7,rust],[17.98,1.98,.22,metal]])cyl(X,H+y,Z,r,h,m)
 cyl(X,H+18.7,Z,.11,1.4,metal,2.04)
 cyl(X,H+19.8,Z,.06,1.6,metal)
@@ -127,7 +180,49 @@ for(const y of [5,9,13]) for(let i=0;i<4;i++){
  box(X+sin(a)*r,H+y,Z+cos(a)*r,.55,1.23,.14,metal).rotation.y=a
 }
 box(X,H+1.1,Z+3.28,1.62,3.4,.56,metal)
-box(X,H+1,Z+3.6,1.27,3.19,.08,rust)
+const hatch=box(X,H+1.13,Z+3.6,1.39,2.78,.08,worn(0xe0e0e0,plate,.024,0x58544a))
+box(X,H+1.13,Z+3.56,1.39,2.78,.06,bright(0x020303))
+// Parallax on the raised frame, glazing, gasket and individually riveted flange.
+const brass=worn(0xa37e56,lime,.025,0x766453)
+const glass=new T.MeshPhongMaterial({color:0x111a19,shininess:112,specular:0x8a9da0})
+function fitting(g,m,x,y,z){
+ const part=new T.Mesh(g,m)
+ part.position.set(x,y,z)
+ hatch.add(part)
+ return part
+}
+const hub=.746
+fitting(new T.TorusGeometry(.305,.056,10,40),metal,0,hub,.061)
+fitting(new T.TorusGeometry(.244,.017,10,40),brass,0,hub,.084)
+fitting(new T.CircleGeometry(.24,48),glass,0,hub,.058)
+for(let i=0;i<12;i++){
+ const a=i*PI/6
+ fitting(new T.CylinderGeometry(.016,.017,.023,6),brass,.305*cos(a),hub+.305*sin(a),.12).rotation.x=PI/2
+}
+for(const y of [-.91,.03,.99]){
+ fitting(new T.BoxGeometry(.22,.105,.04),metal,-.608,y,.072)
+ fitting(new T.CylinderGeometry(.037,.037,.2,12),rust,-.686,y,.094)
+}
+const sill=worn(0x9e9282,lime,.025)
+box(X,H+2.91,Z+3.17,2.24,.22,1.18,sill)
+for(const sign of [-1,1]){
+ box(X+.91*sign,H+1.22,Z+3.17,.23,3.3,.98,sill)
+ box(X+sign,H+.23,Z+3.24,.37,1.2,1.1,metal)
+}
+for(const y of [5,9,13])for(let j=0;j<4;j++){
+ const a=j*PI/2,r=3.33-y*.075
+ function trim(dx,dy,w,h,d,m){
+  box(X+sin(a)*r+cos(a)*dx,H+y+dy,Z+cos(a)*r-sin(a)*dx,w,h,d,m).rotation.y=a
+ }
+ for(const sign of [-1,1])trim(sign*.32,0,.1,1.31,.24,sill)
+ trim(0,-.68,.85,.13,.42,sill);trim(0,.67,.78,.1,.31,sill)
+ trim(0,.01,.59,.045,.24,rust);trim(0,0,.048,1.22,.2,rust)
+}
+for(const [h,r] of [[.84,3.52],[1,3.35],[14.48,2.34],[17.85,1.89]])cyl(X,H+h,Z,r,.11,metal)
+for(let i=0;i<16;i++){
+ const a=i*PI/8
+ box(X+2.4*sin(a),H+14.85,Z+2.4*cos(a),.12,.6,.88,metal).rotation.y=a
+}
 // The beacon sweeps the sea once the relays have charged.
 const beamGeo=new T.CylinderGeometry(6,.65,70,40,1,true).rotateX(PI/2).translate(0,0,35)
 const beam=mesh(beamGeo,new T.ShaderMaterial({
@@ -144,52 +239,166 @@ hctx.fillStyle=gradient;hctx.fillRect(0,0,128,128)
 const halo=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(haloCanvas),transparent:true,depthWrite:false,blending:T.AdditiveBlending}))
 halo.scale.setScalar(13);halo.position.copy(beam.position);scene.add(halo)
 const blockers=[[X,Z,3.55]]
-const rock=matte(0x494844,{flatShading:true}),bark=matte(0x302b25)
+const rock=worn(0x585854,lime,.082),bark=worn(0xada69a,texture(barkURL),.084,0x171514)
+const grasses=[],branches=[],trunks=[],stones=[]
+let stateSeed=3458
+function scatter(){return (stateSeed=Math.imul(stateSeed,1664525)+1013904223>>>0)/4294967296}
+function boulder(x,y,z,r){
+ const g=new T.IcosahedronGeometry(r,2),p=g.attributes.position
+ for(let i=0;i<p.count;i++){
+  const a=p.getX(i),b=p.getY(i),c=p.getZ(i)
+  const w=1+.11*sin(4*a/r+z)*cos(4*c/r+x)+.055*sin(10*b/r+x)
+  p.setXYZ(i,w*a,w*b*.67,w*c*.86)
+ }
+ g.computeVertexNormals();g.rotateY(x).translate(x,y-.09*r,z)
+ batch(g,rock)
+}
 const batches=new Map()
 function batch(g,m){
  if(!batches.has(m)) batches.set(m,[])
  batches.get(m).push(g.index?g.toNonIndexed():g)
 }
-function stick(a,b,r,s,m){
- const d=b.clone().sub(a),mid=a.clone().lerp(b,.5)
- const g=new T.CylinderGeometry(s,r,d.length(),6)
- g.applyQuaternion(new T.Quaternion().setFromUnitVectors(V(0,1,0),d.normalize()))
- batch(g.translate(...mid),m)
+// Continuous rings keep bark and normals joined across bends and root flares.
+function limb(a,mid,b,r,end){
+ const path=new T.QuadraticBezierCurve3(a,mid,b)
+ const rings=r>.09?8:4,sides=r>.09?9:5
+ const g=new T.TubeGeometry(path,rings,1,sides,false)
+ const p=g.attributes.position,uv=g.attributes.uv
+ for(let j=0;j<=rings;j++){
+  const t=j/rings,center=path.getPointAt(t)
+  const radius=end+(r-end)*(1-t)**1.32
+  for(let k=0;k<=sides;k++){
+   const i=j*(sides+1)+k,u=k/sides
+   const bump=1+.095*sin(3*u*TAU+2*t)+.065*cos(5*u*TAU+t*6)
+   const v=V().fromBufferAttribute(p,i).sub(center).multiplyScalar(radius*bump).add(center)
+   p.setXYZ(i,...v);uv.setXY(i,u,t)
+  }
+ }
+ g.computeVertexNormals()
+ batch(g,bark)
 }
 function branch(a,d,r,n){
  const b=a.clone().add(d)
- stick(a,b,r,r*.65,bark)
+ if(n===5)trunks.push(a)
+ if(n===2&&scatter()<.62)branches.push([b,1.1+scatter()*2])
+ if(n<2){if(n===1)skipLayout(8);return}
+ const mid=a.clone().lerp(b,.5).add(V(scatter()-.5,scatter()-.5,scatter()-.5).multiplyScalar(d.length()*.21))
+ limb(a.clone().addScaledVector(d,-.065),mid,b,r,n===2?.005:r*.67)
  if(n>0) for(let i=0;i<2;i++){
   const v=d.clone().normalize().add(V(rand()*1.8-.9,rand()-.45,rand()*1.8-.9)).setLength(d.length()*(.58+.24*rand()))
   branch(b,v,r*.62,n-1)
  }
 }
-const blades=[]
+
 for(let i=0;i<2100;i++){
  const x=rand()*90-45,z=rand()*100-50,y=ground(x,z),path=Math.abs(x-(32-z)/8)<2&&z> -14
  if(y<-.35||path||hypot(x-X,z-Z)<5) continue
  if(i<350){
   const r=.15+rand()**3*1.48
-  batch(new T.DodecahedronGeometry(r,0).scale(1,.4+rand()*.5,.83).rotateY(x).translate(x,y-.08,z),rock)
+  rand();boulder(x,y,z,r);stones.push([x,z,r])
   if(r>.55)blockers.push([x,z,r*.83])
  }else if(i<515 && y>.4 && (x>10||x< -7||z< -19)){
   branch(V(x,y-.25,z),V(rand()-1,1+rand()*2,rand()-.5),.1+rand()*.22,5)
   blockers.push([x,z,.32])
  }else if(y>.52){
-  for(let j=0;j<34;j++){
-   const a=x+rand()*2-1,b=z+rand()*2-1,h=ground(a,b)-.06
-   blades.push(a-.042,h,b,a+.042,h,b+.04,a+rand()*.46,h+.14+rand()*.59,b+rand()*.39)
-  }
+  grasses.push([x,z])
+  skipLayout(34*4)
  }
 }
-const grass=new T.BufferGeometry()
-grass.setAttribute('position',new T.Float32BufferAttribute(blades,3));grass.computeVertexNormals()
-mesh(grass,matte(0x595637,{side:T.DoubleSide}))
+// Wind bends the upper tips of crossed foliage patches. Anchors stay fixed.
+function grove(url,instances,amount){
+ const mat=matte(0xc0c6b4,{map:texture(url),alphaTest:.32,side:T.DoubleSide})
+ mat.onBeforeCompile=shader=>{
+  shader.uniforms.clock=wind
+  shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+   #include <map_fragment>
+   float margin=min(vMapUv.x,1.-vMapUv.x);
+   diffuseColor.a*=smoothstep(.0,.14,margin);
+   diffuseColor.rgb*=mix(.11,1.15,smoothstep(.06,.63,vMapUv.y));
+  `)
+  shader.vertexShader='uniform float clock;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   transformed.z+=.68*position.x*position.x+.13*uv.y*uv.y;
+   transformed.y-=.57*position.x*position.x*(1.-uv.y);
+   vec3 anchor=instanceMatrix[3].xyz;
+   float gust=sin(clock*1.84-anchor.x*.8+anchor.z*.63)+.4*sin(clock*3.7+anchor.z);
+   transformed.x+=uv.y*uv.y*gust*${amount};
+  `)
+ }
+ mat.customProgramCacheKey=()=>url.slice(-36)+amount
+ const g=new T.PlaneGeometry(1,1,4,2).translate(0,.5,0)
+ const o=new T.InstancedMesh(g,mat,instances.length),dummy=new T.Object3D()
+ instances.forEach(([position,w,h,angle,roll],i)=>{
+  dummy.position.copy(position);dummy.scale.set(w,h,1)
+  dummy.rotation.set((scatter()-.5)*.35,angle,roll,'YXZ');dummy.updateMatrix()
+  o.setMatrixAt(i,dummy.matrix);o.setColorAt(i,new T.Color().setScalar(.59+.41*scatter()))
+ })
+ o.receiveShadow=true;scene.add(o)
+ return o
+}
+const shoots=[],twigs=[]
+for(const [x,z] of grasses){
+ const height=.36+scatter()*.63
+ for(let i=0;i<5;i++){
+  const a=x+scatter()*1.7-.85,b=z+scatter()*1.7-.85,h=height*(.65+scatter()*.53)
+  shoots.push([V(a,ground(a,b)-.135,b),h*1.54,h,scatter()*PI,(scatter()-.5)*.19])
+ }
+}
+for(const [p,w] of branches)for(let i=0;i<2;i++)twigs.push([p,w,w*(.47+.21*scatter()),i*PI/2+scatter(),scatter()-.5])
+// Contact shading baked into a single-channel terrain mask.
+const width=1024,shadeData=new Uint8Array(width*width).fill(255)
+function contact(x,z,r,strength){
+ const u=(x/124+.5)*width,v=(.5-z/124)*width,R=r*width/124
+ for(let j=Math.floor(v-R);j<=v+R;j++)for(let i=Math.floor(u-R);i<=u+R;i++){
+  const q=Math.max(0,1-((i-u)**2+(j-v)**2)/(R*R))
+  const k=i+j*width
+  shadeData[k]=Math.max(19,shadeData[k]*(1-strength*q*q))
+ }
+}
+for(const [x,z,r] of stones)contact(x,z,r*1.9,.93)
+for(const a of trunks)contact(a.x,a.z,1.63,.86)
+for(const [a,w] of shoots)contact(a.x,a.z,w*.83,.63)
+contact(X,Z,6,.93)
+const occlusion=new T.DataTexture(shadeData,width,width,T.RedFormat)
+occlusion.magFilter=T.LinearFilter;occlusion.minFilter=T.LinearFilter;occlusion.needsUpdate=true
+sand.onBeforeCompile=shader=>{
+ shader.uniforms.contactMap={value:occlusion}
+ shader.fragmentShader='uniform sampler2D contactMap;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+  #include <map_fragment>
+  float ao=texture2D(contactMap,vMapUv/26.).r;
+  vec3 mud=texture2D(map,vMapUv.yx*.316).rgb;
+  diffuseColor.rgb*=ao*(.5+mud*1.6);
+ `).replace('#include <specularmap_fragment>',`
+  #include <specularmap_fragment>
+  specularStrength*=ao*ao*smoothstep(.045,.32,mud.r);
+ `)
+}
+// Clumps grow into the bases of trees and the sheltered side of boulders.
+for(const [x,z,r] of [...stones,...trunks.map(a=>[a.x,a.z,.48])]){
+ if(r<.3||ground(x,z)<.4)continue
+ for(let i=0;i<8;i++){
+  const a=i*.53,b=x+cos(a)*r,c=z+sin(a)*r
+  const h=.32+.61*scatter()
+  shoots.push([V(b,ground(b,c)-.14,c),h*1.5,h,scatter()*PI,scatter()*.4-.2])
+ }
+}
+grove(grassURL,shoots,.042)
+grove(leavesURL,twigs,.017)
+for(const a of trunks){
+ for(let i=0;i<6;i++){
+  const angle=i*2.4,x=a.x+cos(angle)*.74,z=a.z+sin(angle)*.74
+  limb(a.clone().add(V(0,.86,0)),a.clone().add(V(.1*cos(angle),.21,.1*sin(angle))),V(x,ground(x,z)-.06,z),.17,.008)
+ }
+}
+for(let i=0;i<1150;i++){
+ const x=scatter()*75-37,z=scatter()*86-43,h=ground(x,z)
+ if(h>0)batch(new T.IcosahedronGeometry(.024+scatter()**3*.16,0).scale(1,.47,.82).rotateY(z).translate(x,h,z),rock)
+}
 for(const [m,geos] of batches)mesh(mergeGeometries(geos),m)
 // A line of floating spray delineates each change of algebra.
 scene.traverse(o=>{
- if(o.isMesh && o.material.isMeshLambertMaterial){
-  o.castShadow=o.geometry!==grass
+ if(o.isMesh && (o.material.isMeshLambertMaterial||o.material.isMeshPhongMaterial)){
+  o.castShadow=!o.isInstancedMesh&&o.geometry!==terrain
   o.receiveShadow=true
  }
 })
@@ -200,7 +409,7 @@ for(let i=0;i<4200;i++){
 }
 const seamGeo=new T.BufferGeometry()
 seamGeo.setAttribute('position',new T.Float32BufferAttribute(seams,3))
-const mist=new T.Points(seamGeo,new T.PointsMaterial({color:0xc5fff6,size:.032,transparent:true,opacity:.64}))
+const mist=new T.Points(seamGeo,new T.PointsMaterial({color:0xc5fff6,size:.095,map:halo.material.map,transparent:true,depthWrite:false,opacity:.72}))
 scene.add(mist)
 function station(x,z,name,goal){
  const y=ground(x,z)
@@ -217,9 +426,16 @@ function station(x,z,name,goal){
 }
 const relays=[station(-22,-3,'Fen',3),station(17,0,'Tower',3)]
 const door={x:X,z:Z+4,name:'Beacon'}
-const torch=new T.SpotLight(0xfff0ce,83,30,.48,.84,1.65)
+const torch=new T.SpotLight(0xfff3da,51,24,.51,.89,1.6)
 scene.add(cam);cam.add(torch,torch.target);torch.position.set(.19,-.18,0);torch.target.position.set(0,-.1,-6)
-const audio=new Audio('undertow.wav')
+const music=$('#music')
+const audio=new Audio(music.value)
+music.onchange=()=>{
+ const cursor=audio.currentTime
+ audio.src=music.value
+ audio.currentTime=cursor
+ music.blur()
+}
 audio.loop=true;audio.volume=.29
 const keys=new Set(), player=V(0,ground(0,32),32)
 let yaw=-.12,pitch=.205,vy=0,walking=0,loc=0,value=0,elapsed=0,until=0,notice='',muted=false,notes=false,top=false,won=false
@@ -341,6 +557,7 @@ onkeydown=e=>{
  switch(e.code){
   case 'Escape':pause();break
   case 'Tab':notes=!notes;break
+  case 'KeyH':document.body.classList.toggle('clean');break
   case 'KeyM':muted=!muted;audio.muted=muted;if(!muted)audio.play();say(muted?'Sound off':'Sound on');break
   case 'KeyL':torch.visible=!torch.visible;break
   case 'KeyF':{
@@ -443,7 +660,7 @@ if(burnMode){
  addProp('gull',-13,4,0);addProp('bucket',-15,3,0)
  for(let i=0;i<4;i++)addProp('lamp',-16-i*2,2-i*2,2)
  addProp('coral',jar.x,jar.z,4)
- cyl(X,H+1.62,Z+3.7,.22,.07,bright(0xffb462)).rotation.x=PI/2
+ fitting(new T.CircleGeometry(.228,40),bright(0xb87028),0,hub,.059)
  $('small').textContent='FIELD RECORDING   /   02   THE BURN'
  $('dialog p').innerHTML='A red seam has opened west of the lighthouse.<br>Bring back the coral. Get inside.'
  $('dialog p+p').innerHTML='WASD walk · Mouse or arrows look · Shift run · Space jump<br>L flashlight · E interact · J jar · M sound · Esc pause'
@@ -510,7 +727,7 @@ function burnFrame(dt){
   if(victim==='ash'||victim==='taken')burnDeath(victim)
   else if(victim==='door'){
    state.open=false
-   for(const o of scene.children)if(o.position.x===X&&o.position.z>Z+3&&o.position.z<Z+4)o.visible=false
+   hatch.visible=false;sun.shadow.needsUpdate=true
    say('The doorway is empty.')
   }
  }
@@ -534,7 +751,10 @@ function burnFrame(dt){
 }
 
 window.onhashchange=()=>location.reload()
-let last=performance.now()
+const burnSun=new T.Color(0x9944ff),burnRose=new T.Color(0xff0928),burnFog=new T.Color(0x511635)
+const baseSun=sun.color.clone(),baseRose=rose.color.clone(),baseFog=scene.fog.color.clone()
+let last=performance.now(),stride=0
+const motion=matchMedia('(prefers-reduced-motion: reduce)')
 function frame(now){
  const dt=Math.min(.08,(now-last)/1000);last=now
  if(!menu.open){
@@ -546,11 +766,18 @@ function frame(now){
   hud()
   }
  }
- cam.position.copy(player);cam.position.y+=1.61+.032*sin(walking)+.009*sin(elapsed*2)
- cam.rotation.set(pitch+.002*sin(elapsed*1.8),yaw,.004*sin(walking*.5),'YXZ')
+ const effort=motion.matches||top||dead?0:clamp(speed/4)
+ stride+=(effort-stride)*(1-Math.exp(-9*dt))
+ const sway=stride*.043*sin(walking*.5)
+ const breathMotion=motion.matches?0:sin(elapsed*1.67)+.27*sin(elapsed*4.23)
+ cam.position.copy(player)
+ cam.position.x+=cos(yaw)*sway;cam.position.z-=sin(yaw)*sway
+ cam.position.y+=1.61+stride*(.037*sin(walking)+.008*cos(walking*2))+.009*breathMotion
+ cam.rotation.set(pitch+.0023*breathMotion+.005*stride*sin(walking-.74),yaw+.004*stride*cos(walking*.5),.009*stride*sin(walking*.5)+.002*breathMotion,'YXZ')
+ torch.target.position.set(.13*stride*cos(walking*.5),-.12+.066*stride*sin(walking+.4),-6)
  dome.position.copy(cam.position)
  mist.position.y=.06*sin(elapsed*2)
- sea.material.uniforms.time.value=elapsed
+ wind.value=sea.material.uniforms.time.value=elapsed
  breath.value=1+.15*sin(elapsed*.51)+.09*sin(elapsed*.21)+(won?.26:0)
  sun.intensity=1.6*breath.value
  rose.intensity=.85+.42*sin(elapsed*.33)
@@ -567,14 +794,15 @@ function frame(now){
   streaks.setXY(i,x,y);streaks.setXY(i+1,x+.036,y-.16)
  }
  streaks.needsUpdate=true
- if(foreign){
-  sun.color.set(0x9944ff);rose.color.set(0xff0928)
-  scene.fog.color.set(0x511635);scene.fog.density=.034
- }else if(burnMode){
-  sun.color.set(0xb9fff6);rose.color.set(0xff9279)
-  scene.fog.color.set(0x647475);scene.fog.density=.014
+ if(burnMode){
+  const blend=1-Math.exp(-dt*5)
+  sun.color.lerp(foreign?burnSun:baseSun,blend)
+  rose.color.lerp(foreign?burnRose:baseRose,blend)
+  scene.fog.color.lerp(foreign?burnFog:baseFog,blend)
+  scene.fog.density+=((foreign?.034:.014)-scene.fog.density)*blend
+  density.value=scene.fog.density
  }
- gl.render(scene,cam)
+ recordFrame(scene,cam,elapsed,dt)
  requestAnimationFrame(frame)
 }
 pause();frame(last)
