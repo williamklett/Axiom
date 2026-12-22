@@ -45,3 +45,14 @@ test('the door requires a brief pulse of light during selection',()=>{
   assert.equal(tick(s,seconds,{light:lit,water:true,nearDoor:true,beatNow:16}),outcome)
  }
 })
+
+import {mirrorPlane} from './mirror.mjs'
+test('the double mirrors positions and headings across the same plane',()=>{
+ const m=mirrorPlane(0,32,2,24)
+ const near=(a,b)=>assert.ok(Math.hypot(a[0]-b[0],a[1]-b[1])<1e-9)
+ near(m.point(0,32),[2,24])
+ near(m.point(1,28),[1,28])
+ near(m.direction(2,-8),[-2,8])
+ near(m.direction(8,2),[8,2])
+ for(const p of [[7,-18],[1,33],[-21,4]])near(m.point(...m.point(...p)),p)
+})
