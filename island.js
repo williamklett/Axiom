@@ -1,3 +1,4 @@
+import {walkers,footing} from './mirror.mjs'
 import {negative,casualties} from './presence.js'
 import {seaFans} from './reef.js'
 import {tidePool,spray} from './weather.js'
@@ -96,7 +97,7 @@ function ground(x,z){
  const r=hypot(x*.98,z*.86)
  const dune=2.7*Math.exp(-((x-6)**2+(z+16)**2)/300)
  const raw=1.65+dune+.31*sin(x*.33+z*.22)+.21*cos(z*.55)+.12*sin(.84*x-.4*z)+.04*cos(x*2+z)
- return raw-.18*Math.max(0,r-32)-.07*Math.max(0,-x-8)
+ return raw+.027*sin(x*3.2+z*.8)*cos(2.7*z-x)+.014*cos(4*x-3*z)-.18*Math.max(0,r-32)-.07*Math.max(0,-x-8)
 }
 const terrain=new T.PlaneGeometry(124,124,248,248).rotateX(-PI/2)
 const pts=terrain.attributes.position,colors=[]
@@ -258,6 +259,7 @@ function boulder(x,y,z,r){
   p.setXYZ(i,w*a,w*b*.67,w*c*.86)
  }
  g.computeVertexNormals();g.rotateY(x).translate(x,y-.09*r,z)
+ stones.push([x,z,r,p])
  batch(g,rock)
 }
 const batches=new Map()
@@ -302,8 +304,8 @@ for(let i=0;i<2100;i++){
  if(y<-.35||path||hypot(x-X,z-Z)<5) continue
  if(i<350){
   const r=.15+rand()**3*1.48
-  rand();boulder(x,y,z,r);stones.push([x,z,r])
-  if(r>.55)blockers.push([x,z,r*.83])
+  rand();boulder(x,y,z,r)
+  if(r>1.12)blockers.push([x,z,r*.83])
  }else if(i<515 && y>.4 && (x>10||x< -7||z< -19)){
   branch(V(x,y-.25,z),V(rand()-1,1+rand()*2,rand()-.5),.1+rand()*.22,5)
   blockers.push([x,z,.32])
@@ -311,6 +313,10 @@ for(let i=0;i<2100;i++){
   grasses.push([x,z])
   skipLayout(34*4)
  }
+}
+// Exposed outcrops on the otherwise open path.
+for(const [x,z,r] of [[.75,25,.37],[1.72,17,.54],[4.7,4,.43],[4.1,-6,.31]]){
+ boulder(x,ground(x,z),z,r)
 }
 // Wind bends the upper tips of crossed foliage patches. Anchors stay fixed.
 function grove(url,instances,amount){
@@ -385,7 +391,7 @@ sand.onBeforeCompile=shader=>{
 }
 // Clumps grow into the bases of trees and the sheltered side of boulders.
 for(const [x,z,r] of [...stones,...trunks.map(a=>[a.x,a.z,.48])]){
- if(r<.3||ground(x,z)<.4)continue
+ if(r<.3||ground(x,z)<.4||Math.abs(x-(32-z)/8)<2&&z> -14)continue
  for(let i=0;i<8;i++){
   const a=i*.53,b=x+cos(a)*r,c=z+sin(a)*r
   const h=.32+.61*scatter()
@@ -402,7 +408,12 @@ for(const a of trunks){
 }
 for(let i=0;i<1150;i++){
  const x=scatter()*75-37,z=scatter()*86-43,h=ground(x,z)
- if(h>0)batch(new T.IcosahedronGeometry(.024+scatter()**3*.16,0).scale(1,.47,.82).rotateY(z).translate(x,h,z),rock)
+ if(h>0){
+  const r=.024+scatter()**3*.16
+  const g=new T.IcosahedronGeometry(r,0).scale(1,.47,.82).rotateY(z).translate(x,h,z)
+  stones.push([x,z,r,g.attributes.position])
+  batch(g,rock)
+ }
 }
 for(const [m,geos] of batches)mesh(mergeGeometries(geos),m)
 // A line of floating spray delineates each change of algebra.
@@ -448,7 +459,21 @@ music.onchange=()=>{
 }
 audio.loop=true;audio.volume=.29
 const keys=new Set(), player=V(0,ground(0,32),32)
-let yaw=-.12,pitch=.125,vy=0,walking=0,loc=0,value=0,elapsed=0,until=0,notice='',muted=false,notes=false,top=false,won=false
+let yaw=-.12,pitch=.125,loc=0,value=0,elapsed=0,until=0,notice='',muted=false,notes=false,top=false,won=false
+// Match the diagonal used by PlaneGeometry in each half-metre cell.
+function land(x,z){
+ const a=124+x*2,b=124+z*2,i=Math.floor(a),j=Math.floor(b)
+ if(i<0||j<0||i>=248||j>=248)return -10
+ const u=a-i,v=b-j,k=j*249+i
+ return u+v<=1?pts.getY(k)*(1-u-v)+pts.getY(k+1)*u+pts.getY(k+249)*v:
+  pts.getY(k+250)*(u+v-1)+pts.getY(k+1)*(1-v)+pts.getY(k+249)*(1-u)
+}
+const floor=footing(land,stones)
+const gait=walkers(land,floor,blockers)
+function resetWalk(){
+ speed=0
+ gait.reset(player,yaw)
+}
 const drops=[]
 for(let i=0;i<1200;i++){
  const x=rand()*24-12,y=rand()*16-8,z=rand()*24-12
@@ -507,21 +532,24 @@ function survival(dt){
   return
  }
  if(syncing){
-  if(speed>1||nearby()!==door){syncing=0;say('Contact lost. Stay still.')}
+  if(nearby()!==door||(speed>1&&['KeyW','KeyS','KeyA','KeyD'].some(k=>keys.has(k)))){
+   syncing=0;say('Contact lost. Stay still.')
+  }
+  else if(speed>1)return // Let the final footstep settle before timing stillness.
   else if((syncing+=dt)>=5){syncing=0;ascend()}
  }
 }
 function respawn(){
- take++;damage=dead=vy=value=loc=0
- player.set(0,ground(0,32),32);yaw=-.12;pitch=.125
+ take++;damage=dead=value=loc=0
+ player.set(0,ground(0,32),32);yaw=-.12;pitch=.125;resetWalk()
  say('Tape '+take+'  /  Tab to review recordings')
 }
 function ascend(){
- won=top=true;player.set(X,H+15.44,Z-2.3);vy=0;yaw=0;pitch=.14
+ won=top=true;player.set(X,H+15.44,Z-2.3);yaw=0;pitch=.14;resetWalk()
  beacon.color.set(0xffffcf);say('Beacon online  /  Low Water complete')
 }
 function use(){
- if(top){top=false;player.set(X,ground(X,Z+5),Z+5);yaw=PI;pitch=0;return}
+ if(top){top=false;player.set(X,ground(X,Z+5),Z+5);yaw=PI;pitch=0;resetWalk();return}
  const obj=nearby()
  if(!obj)return say('Move closer to a relay or the tower door.')
  if(obj===door){
@@ -543,7 +571,7 @@ function pause(){
 }
 function lock(){gl.domElement.requestPointerLock?.()?.catch(()=>say('Drag to look around'))}
 $('button').onclick=()=>{
- if(burnMode)soundBed()
+ soundBed()
  $('details').open=false;menu.close();$('button').textContent='RESUME ↗';lock()
  audio.play().catch(()=>say('Sound unavailable'))
 }
@@ -578,29 +606,30 @@ onkeydown=e=>{
   case 'KeyR':value=0;say('Signal cleared');break
   case 'KeyE':use();break
   case 'KeyQ':cast();break
-  case 'Space':if(!top&&player.y<=ground(player.x,player.z)+.04)vy=5.5
+  case 'Space':if(!top)gait.leap()
  }
 }
 function move(dt){
  const key=k=>Number(keys.has(k))
  look((key('ArrowRight')-key('ArrowLeft'))*720*dt,(key('ArrowDown')-key('ArrowUp'))*660*dt)
  if(top)return
- const dir=V(key('KeyD')-key('KeyA'),0,key('KeyS')-key('KeyW')).normalize().applyAxisAngle(V(0,1,0),yaw)
- const step=dt*(key('ShiftLeft')||key('ShiftRight')?7:3.9)
- const px=player.x,pz=player.z
- function clear(x,z){return ground(x,z)>.04&&!blockers.some(([a,b,r])=>hypot(x-a,z-b)<r+.24)}
- if(clear(player.x+dir.x*step,player.z))player.x+=dir.x*step
- if(clear(player.x,player.z+dir.z*step))player.z+=dir.z*step
- speed=hypot(player.x-px,player.z-pz)/dt
+ const before=gait.phase,air=gait.air,fall=gait.fall
+ gait.step(player,yaw,key('KeyD')-key('KeyA'),key('KeyW')-key('KeyS'),
+  key('ShiftLeft')||key('ShiftRight'),regions[loc].g,dt)
+ speed=gait.speed
+ const heel=Math.floor(gait.phase/PI)
+ const landed=air>0&&!gait.air
+ if(landed||(fall<.4&&gait.fall>=.4)||(heel!==Math.floor(before/PI)&&speed>.5)){
+  const force=landed?1.35:gait.fall>=.4?1.6:.62+.33*gait.run
+  footfall(force,player.y-land(player.x,player.z)>.055,heel%2?.16:-.16)
+ }
  const next=zone(player.x,player.z)
  if(!burnMode&&next!==loc){
   const {score,map}=borders[loc][next]
   const line=regions[loc].name+' → '+regions[next].name+'   '+value+' → '+map[value];record(line);say(line)
   value=map[value];loc=next
  }
- vy-=dt*regions[loc].g;player.y+=dt*vy
- const h=ground(player.x,player.z)
- if(player.y<=h){player.y=h;vy=0;walking+=dir.length()*step*2.65}
+
 }
 function bearing(o){
  const angle=Math.atan2(o.x-player.x,player.z-o.z)+yaw
@@ -623,6 +652,7 @@ function hud(){
 const burnMode=location.hash==='#burn'
 const state={seen:0,items:[],jar:false,open:false,erased:false,next:null}
 const jar={x:-26,z:-8}
+let footNoise
 let beatNow=0,prevTime=0,loops=0,ending=0,foreign=false,context,surf,hum,rise
 const film=$('#film'),cut=$('#cut')
 function soundBed(){
@@ -631,6 +661,8 @@ function soundBed(){
  const noise=context.createBuffer(1,context.sampleRate*4,context.sampleRate)
  const data=noise.getChannelData(0)
  for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1
+ footNoise=noise
+ if(!burnMode)return
  const source=context.createBufferSource(),filter=context.createBiquadFilter()
  source.buffer=noise;source.loop=true;filter.frequency.value=560
  surf=context.createGain();surf.gain.value=0
@@ -638,6 +670,30 @@ function soundBed(){
  hum=context.createOscillator();rise=context.createGain()
  rise.gain.value=0;hum.type='triangle'
  hum.connect(rise).connect(context.destination);hum.start()
+}
+// A heel impact followed by a short scrape. Keep these on the same
+// audio clock as the surf so pause and resume don't pile up steps.
+function footfall(force,stone,pan){
+ if(!context||muted||context.state!=='running')return
+ const out=context.createStereoPanner()
+ out.pan.value=pan
+ out.connect(context.destination)
+ const now=context.currentTime
+ function layer(delay,hz,level,length){
+  const source=context.createBufferSource(),filter=context.createBiquadFilter(),gain=context.createGain()
+  source.buffer=footNoise
+  filter.type='bandpass'
+  filter.frequency.value=hz*(.9+.2*Math.random())
+  filter.Q.value=.78
+  const start=now+delay
+  gain.gain.setValueAtTime(0,start)
+  gain.gain.linearRampToValueAtTime(force*level,start+.009)
+  gain.gain.exponentialRampToValueAtTime(.0001,start+length)
+  source.connect(filter).connect(gain).connect(out)
+  source.start(start,Math.random()*3,length)
+ }
+ layer(0,stone?193:107,.45,.24)
+ layer(.03,stone?2450:840,stone?.037:.055,stone?.096:.22)
 }
 function addProp(id,x,z,brightness){
  const group=new T.Group(),h=ground(x,z)
@@ -713,7 +769,7 @@ function burnReset(){
  state.items.forEach(o=>o.visible=true)
  if(state.jar){
   state.items.at(-1).visible=false
-  player.set(X,ground(X,Z+6),Z+6);yaw=0;pitch=0
+  player.set(X,ground(X,Z+6),Z+6);yaw=0;pitch=0;resetWalk()
  }
 }
 function burnFrame(dt){
@@ -764,10 +820,11 @@ function burnFrame(dt){
 window.onhashchange=()=>location.reload()
 const burnSun=new T.Color(0x9944ff),burnRose=new T.Color(0xff0928),burnFog=new T.Color(0x511635)
 const baseSun=sun.color.clone(),baseRose=rose.color.clone(),baseFog=scene.fog.color.clone()
-let last=performance.now(),stride=0
+let last=performance.now()
 seaFans(scene,ground,V(X,H,Z),contact)
 casualties({scene,ground,blockers,contact})
-const double=negative({scene,ground,blockers,halo:halo.material.map,marineLight,bed,sun,tower:V(X,H,Z),beacon,soil})
+resetWalk()
+const double=negative({scene,ground,floor,gait,halo:halo.material.map,marineLight,bed,sun,tower:V(X,H,Z),beacon,soil})
 const pool=tidePool(scene,wind,dome,terrain,sea)
 spray(scene,wind,haze,density)
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
@@ -782,15 +839,21 @@ function frame(now){
   hud()
   }
  }
- const effort=motion.matches||top||dead?0:clamp(speed/4)
- stride+=(effort-stride)*(1-Math.exp(-9*dt))
- const sway=stride*.043*sin(walking*.5)
- const breathMotion=motion.matches?0:sin(elapsed*1.67)+.27*sin(elapsed*4.23)
+ const active=!top&&!dead&&!ending
+ const scale=motion.matches||!active?0:1
+ const {phase,run,pull,fall,side,impact,grade,load}=gait
+ const stride=gait.stride*scale
+ const sway=stride*(.034-.014*run)*sin(phase)+scale*.118*fall*side
+ const breathMotion=scale*(sin(elapsed*1.67)+.27*sin(elapsed*4.23))
+ const bounce=-cos(phase*2)+.19*sin(phase*4-.43)
+ const dip=active?fall*1.02+scale*(.14*impact+.1*sin(PI*load/.135)+pull*.086):0
  cam.position.copy(player)
  cam.position.x+=cos(yaw)*sway;cam.position.z-=sin(yaw)*sway
- cam.position.y+=1.61+stride*(.037*sin(walking)+.008*cos(walking*2))+.009*breathMotion
- cam.rotation.set(pitch+.0023*breathMotion+.005*stride*sin(walking-.74),yaw+.004*stride*cos(walking*.5),.009*stride*sin(walking*.5)+.002*breathMotion,'YXZ')
- torch.target.position.set(.13*stride*cos(walking*.5),-.12+.066*stride*sin(walking+.4),-6)
+ cam.position.y=(active?gait.eye:player.y)+1.61-dip+stride*(.024+.022*run)*bounce+.009*breathMotion
+ const nod=.0023*breathMotion+.006*stride*sin(2*phase-.74)+scale*(.29*pull-.65*fall-.13*impact+.24*grade)
+ const roll=.011*stride*sin(phase)+.002*breathMotion+scale*(.31*side*fall-.084*pull)
+ cam.rotation.set(clamp(pitch+nod,-1.51,1.51),yaw+.004*stride*cos(phase)-.075*scale*pull,roll,'YXZ')
+ torch.target.position.set(.13*stride*cos(phase),-.12+.066*stride*sin(2*phase+.4)-dip,-6)
  dome.position.copy(cam.position)
  mist.position.y=.06*sin(elapsed*2)
  wind.value=motion.matches&&menu.open?wind.value:now*.001

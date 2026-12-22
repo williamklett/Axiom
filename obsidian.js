@@ -11,12 +11,13 @@ export function obsidian({root,chest,head,limbs,marineLight,bed,sun,tower,beacon
  joint(chest,0,0,0)
  joint(head,0,.115,.028)
  joint(head,0,.21,.018)
- for(const {hip,knee,shoulder,elbow} of limbs){
-  joint(hip,0,0,0);joint(knee,0,0,0);joint(knee,0,-.448,0);joint(knee,0,-.465,.147)
+ for(const {hip,knee,ankle,shoulder,elbow} of limbs){
+  joint(hip,0,0,0);joint(knee,0,0,0);joint(ankle,0,0,0);joint(ankle,0,-.017,.147)
   joint(shoulder,0,0,0);joint(elbow,0,0,0);joint(elbow,0,-.34,0);joint(elbow,0,-.528,.012)
  }
  const inverse=new T.Matrix4()
- const uniforms={...marineLight,pose:{value:pose},bed:{value:bed},soil:{value:soil},
+ const spine=new T.Matrix3()
+ const uniforms={spine:{value:spine},...marineLight,pose:{value:pose},bed:{value:bed},soil:{value:soil},
   inverseRoot:{value:inverse},tower:{value:tower},lamp:{value:beacon.color},
   solar:{value:sun.position.clone().normalize()}}
  const geometry=new T.BoxGeometry(2.86,2.9,2.75).translate(0,1.21,0)
@@ -30,6 +31,7 @@ export function obsidian({root,chest,head,limbs,marineLight,bed,sun,tower,beacon
    }`,
   fragmentShader:`
    varying vec3 exitPoint;
+   uniform mat3 spine;
    uniform mat4 inverseRoot,modelMatrix,projectionMatrix;
    uniform sampler2D sky,bed,soil;
    uniform vec3 pose[19],solar,tower,lamp,haze;
@@ -50,11 +52,11 @@ export function obsidian({root,chest,head,limbs,marineLight,bed,sun,tower,beacon
    }
    float field(vec3 p){
     vec3 c=pose[0];
-    vec3 q=p-c;
+    vec3 q=(p-c)*spine;
     float d=oval(q-vec3(0.,.235,0.),vec3(.139,.32,.112));
     d=blendSurface(d,oval(q,vec3(.173,.154,.13)),.076);
     d=blendSurface(d,oval(q-vec3(0.,.426,0.),vec3(.208,.18,.14)),.079);
-    d=blendSurface(d,bone(p,c+vec3(0.,.53,0.),pose[1],.082,.060),.081);
+    d=blendSurface(d,bone(p,c+spine*vec3(0.,.53,0.),pose[1],.082,.060),.081);
     vec3 axis=normalize(pose[2]-pose[1]);
     vec3 h=p-mix(pose[1],pose[2],.48);
     float along=dot(h,axis);
@@ -151,6 +153,7 @@ export function obsidian({root,chest,head,limbs,marineLight,bed,sun,tower,beacon
  surface.name='Obsidian';root.add(surface)
  return ()=>{
   root.updateWorldMatrix(true,true)
+  spine.setFromMatrix4(chest.matrix)
   inverse.copy(root.matrixWorld).invert()
   joints.forEach(([node,p],i)=>pose[i].copy(p).applyMatrix4(node.matrixWorld).applyMatrix4(inverse))
  }

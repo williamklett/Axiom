@@ -2,14 +2,14 @@ import {obsidian} from './obsidian.js'
 import castURL from './materials/castaways.webp'
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import {mirrorPlane} from './mirror.mjs'
+import {ease} from './mirror.mjs'
 const V=(...args)=>new T.Vector3(...args)
-const {sin,cos,PI,abs,hypot}=Math
+const {sin,cos,PI,hypot}=Math
 function place(parent,item,x=0,y=0,z=0){
  parent.add(item);item.position.set(x,y,z);return item
 }
 function shape(parent,geo,mat,x,y,z){return place(parent,new T.Mesh(geo,mat),x,y,z)}
-export function negative({scene,ground,blockers,halo,...lighting}){
+export function negative({scene,ground,floor,gait,halo,...lighting}){
  const root=place(scene,new T.Group())
  root.name='Negative'
  const chest=place(root,new T.Group(),0,1.02,0)
@@ -17,10 +17,10 @@ export function negative({scene,ground,blockers,halo,...lighting}){
  const limbs=[]
  for(const side of [-1,1]){
   const hip=place(root,new T.Group(),side*.102,.99,0)
-  const knee=place(hip,new T.Group(),0,-.48,0)
+  const knee=place(root,new T.Group()),ankle=place(root,new T.Group())
   const shoulder=place(chest,new T.Group(),side*.219,.505,0)
   const elbow=place(shoulder,new T.Group(),0,-.385,0)
-  limbs.push({hip,knee,shoulder,elbow,side})
+  limbs.push({hip,knee,ankle,shoulder,elbow,side,plant:V(),from:V()})
  }
  const updateSurface=obsidian({root,chest,head,limbs,...lighting})
  const hand=limbs[1].elbow
@@ -30,63 +30,83 @@ export function negative({scene,ground,blockers,halo,...lighting}){
  const shadow=shape(scene,new T.PlaneGeometry(1.05,.7),new T.MeshBasicMaterial({map:halo,color:0x010201,transparent:true,depthWrite:false}),0,0,0)
  shadow.rotation.x=-PI/2
  root.traverse(o=>o.layers.enable(1))
- let plane,take=-1,gesture='',age=1,phase=0,lastX=0,lastZ=0,hidden=0,roof=false
+ let take=-1,gesture='',age=1,roof=false
  const copies=new Map()
  function act(key){
   if(['KeyE','KeyQ','KeyF','KeyR','KeyJ','KeyL','Tab'].includes(key)){gesture=key;age=0}
  }
  function update({player:p,yaw,pitch,elapsed,dt,torch,probes,keys,top,dead,ending,take:current,value}){
   if(ending){root.visible=shadow.visible=false;for(const copy of copies.values())copy.visible=false;return}
-  const fx=-sin(yaw),fz=-cos(yaw)
-  if(take!==current||roof!==top){
-   take=current;roof=top;age=1;hidden=phase=0
-   lastX=p.x;lastZ=p.z
-   plane=mirrorPlane(p.x,p.z,p.x+fx*8.6-fz*.68,p.z+fz*8.6+fx*.68)
-  }
-  let [x,z]=plane.point(p.x,p.z)
-  const dist=hypot(x-p.x,z-p.z)
-  const offAxis=(x-p.x)*fx+(z-p.z)*fz
-  // Once left far behind, move the mirror only while both sites are off camera.
-  hidden=offAxis<0?hidden+dt:0
-  if(!top&&!dead&&hidden>1.1&&dist>13){
-   for(const sign of [1,-1]){
-    const a=p.x-4*fx+sign*6*fz,b=p.z-4*fz-sign*6*fx
-    if(ground(a,b)>.25&&!blockers.some(([u,v,r])=>hypot(a-u,b-v)<r+.25)){
-     plane=mirrorPlane(p.x,p.z,a,b);x=a;z=b;hidden=0;break
-    }
-   }
-  }
-  const [dx,dz]=plane.direction(fx,fz)
-  const mx=p.x-lastX,mz=p.z-lastZ,walk=hypot(mx,mz)
-  const forward=(mx*fx+mz*fz)/Math.max(.0001,walk)
-  const lateral=(mz*fx-mx*fz)/Math.max(.0001,walk)
-  const jump=top?0:Math.max(0,p.y-ground(p.x,p.z))
-  if(!dead&&jump<.1)phase+=Math.min(.5,walk)*4.4
-  const stride=Math.min(1,walk/Math.max(.001,dt*3.8))
-  lastX=p.x;lastZ=p.z
-  const y=top?p.y:Math.max(ground(x,z),-.52)
-  root.visible=hypot(x-p.x,z-p.z)>.28
+  const {mate,load,impact,run,reach,pull,air}=gait
+  const {x,z,heading,phase,stride,vx,vz}=mate
+  const reset=take!==current||roof!==top
+  if(reset){take=current;roof=top;age=1}
+  const y=top?p.y:mate.y
+  const jump=top?0:air
+  const fall=gait.fall*(1-reach)
+  const bend=.12*sin(PI*load/.135)+.16*impact+.48*fall
+  const pace=hypot(vx,vz)
+  const forward=(vx*sin(heading)+vz*cos(heading))/Math.max(.5,pace)
+  root.visible=true
   root.position.set(x,y+jump,z)
-  root.rotation.y=Math.atan2(dx,dz)
-  head.rotation.x=-pitch;head.rotation.z=.048*sin(elapsed*.71)
-  chest.position.y=1.02+.009*sin(elapsed*1.67)-stride*.032*abs(sin(phase))
-  chest.rotation.y=.09*stride*sin(phase)
-  shadow.visible=root.visible&&!top
+  root.rotation.y=heading
+  const pelvis=.95+.007*sin(elapsed*1.67)-stride*(.026*cos(2*phase)+.053*run)-bend
+  chest.position.set(.029*stride*sin(phase),pelvis,0)
+  chest.rotation.set(.18*run*stride+.94*fall+.32*reach+.12*impact,.12*stride*sin(phase)-.31*reach,
+   .038*stride*sin(phase+.34)+fall*.19*gait.side)
+  head.rotation.x=-pitch-.6*chest.rotation.x
+  head.rotation.z=.022*sin(elapsed*.71)-chest.rotation.z*.5
+  shadow.visible=!top
   shadow.position.set(x,y+.027,z);shadow.material.opacity=.92/(1+3*jump)
   age+=dt
   const action=sin(PI*Math.min(age/.72,1)),raising=keys.has('KeyC')||keys.has('Tab')
-  for(const {hip,knee,shoulder,elbow,side} of limbs){
-   const step=side*sin(phase)*stride
-   hip.rotation.x=-.58*step*forward-Math.min(.6,jump)*(.58+.39*side)
-   hip.rotation.z=side*(.045+.08*stride)+.43*step*lateral
-   knee.rotation.x=.085+.71*Math.max(0,side*cos(phase))*stride+Math.min(.82,jump)
-   shoulder.rotation.z=side*(.125+Math.min(jump,.9)*.76)
-   shoulder.rotation.x=.46*step*forward-(side>0&&torch.visible ? .35 : 0)
-   elbow.rotation.x=-.11-.37*stride
+  for(const leg of limbs){
+   const {hip,knee,ankle,shoulder,elbow,side,plant,from}=leg
+   // Hold each stance foot in world space. During swing, aim half a
+   // stance ahead and solve the two leg segments around a forward knee.
+   const cycle=(phase/(2*PI)+(side>0?.5:0))%1
+   const swing=Math.min(1,cycle/(.46+.13*run))
+   const step=side*cos(phase-.17)
+   const rest=V(side*(.107+.048*reach),0,.12*side*reach-.24*fall)
+    .applyAxisAngle(V(0,1,0),heading).add(root.position)
+   const lead=Math.min(.20,.47/Math.max(.1,pace))*stride
+   const target=rest.clone().add(V(vx*lead,0,vz*lead))
+   target.y=(top?y:floor(target.x,target.z))+.059
+   if(reset||!leg.ready||plant.distanceToSquared(rest)>1.15){plant.copy(target);from.copy(target);leg.ready=true}
+   if(cycle<leg.last)from.copy(plant)
+   leg.last=cycle
+   if(swing<1||leg.swing<1)plant.lerpVectors(from,target,ease(swing))
+   leg.swing=swing
+   if(stride<.6||reach||jump||fall){
+    plant.lerp(target,1-Math.exp(-dt*13))
+    from.copy(plant)
+   }
+   const foot=plant.clone().sub(root.position).applyAxisAngle(V(0,1,0),-heading)
+   foot.y+=sin(PI*swing)*(.133+.16*run)*stride
+   if(jump)foot.lerp(V(side*.14,.21+.09*side,.09*side-.12),Math.min(1,air*5))
+   hip.position.set(side*.099+chest.position.x,pelvis-.012,side*.04*stride*sin(phase))
+   const axis=foot.sub(hip.position)
+   const length=Math.max(.35,Math.min(.924,axis.length()))
+   axis.normalize()
+   ankle.position.copy(hip.position).addScaledVector(axis,length)
+   const pole=V(.12*side,0,1)
+   pole.addScaledVector(axis,-pole.dot(axis)).normalize()
+   const mid=(length*length+.48**2-.448**2)/(2*length)
+   knee.position.copy(hip.position).addScaledVector(axis,mid).addScaledVector(pole,Math.sqrt(.48**2-mid**2))
+   ankle.rotation.x=.37*sin(PI*swing)*stride+.34*Math.min(1,air*4)
+   shoulder.rotation.z=side*(.115+Math.min(jump,.9)*.76+fall*.42)
+   shoulder.rotation.x=.49*step*stride*forward-.12*run-(side>0&&torch.visible ? .35 : 0)-fall*1.28
+   elbow.rotation.x=-.15-.35*stride-.56*run
    if(side<0){
     shoulder.rotation.x-=raising ? .92 : action*(gesture==='KeyQ'?2.28:1.27)
     elbow.rotation.x-=raising ? .67 : .32*action
    }else if(torch.visible)elbow.rotation.x-=1.06+pitch*.64
+   if(reach&&side<0){
+    const goal=chest.worldToLocal(V(p.x,p.y+1.33-.42*pull,p.z)).sub(shoulder.position)
+    const aim=new T.Quaternion().setFromUnitVectors(V(0,-1,0),goal.normalize())
+    shoulder.quaternion.slerp(aim,reach)
+    elbow.rotation.x*=1-reach
+   }
   }
   updateSurface()
   lamp.visible=torch.visible
@@ -95,8 +115,12 @@ export function negative({scene,ground,blockers,halo,...lighting}){
   mark.material.color.set([0x978d89,0xffc975,0x83edeb,0xf47468][value])
   mark.scale.setScalar(.78+action*1.88)
   for(const probe of probes){
-   if(!copies.has(probe))copies.set(probe,place(scene,probe.m.clone()))
-   const copy=copies.get(probe),q=probe.m.position,[a,b]=plane.point(q.x,q.z)
+   if(!copies.has(probe)){
+    const copy=place(scene,probe.m.clone())
+    copy.userData.offset=V(x-p.x,0,z-p.z)
+    copies.set(probe,copy)
+   }
+   const copy=copies.get(probe),q=probe.m.position,a=q.x+copy.userData.offset.x,b=q.z+copy.userData.offset.z
    copy.position.set(a,q.y+ground(a,b)-ground(q.x,q.z),b)
    copy.scale.copy(probe.m.scale);copy.material=probe.m.material
   }
