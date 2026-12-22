@@ -402,13 +402,11 @@ export function create(ctx){
   const cv=document.createElement('canvas');cv.width=64;cv.height=160
   const c=cv.getContext('2d');c.fillStyle='#fff';c.filter='blur(1.6px)'
   c.beginPath();c.ellipse(31,52,22,45,0,0,TAU);c.fill();c.beginPath();c.ellipse(33,128,17,24,0,0,TAU);c.fill()
-  c.globalCompositeOperation='destination-out';c.globalAlpha=.55
+  c.globalCompositeOperation='destination-out';c.globalAlpha=.3
   for(let y=14;y<150;y+=11){c.fillRect(6,y,52,3.4)}                       // tread
-  const map=new T.CanvasTexture(cv)
-  const m=new T.MeshPhongMaterial({color:0x070908,alphaMap:map,map,transparent:true,opacity:.86,depthWrite:false,specular:0x9fb0b0,shininess:70,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})
-  // The mark is in the alpha channel; the paint is always dark.
-  m.map=map;m.alphaMap=null
-  const o=new T.InstancedMesh(new T.PlaneGeometry(.125,.31).rotateX(-PI/2),m,MAX);o.frustumCulled=false;own.push(o);scene.add(o)
+  const map=new T.CanvasTexture(cv);map.anisotropy=8
+  const m=new T.MeshPhongMaterial({color:0x040505,map,transparent:true,opacity:.95,depthWrite:false,side:T.DoubleSide,specular:0x1c2222,shininess:60,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})
+  const o=new T.InstancedMesh(new T.PlaneGeometry(.145,.36).rotateX(-PI/2),m,MAX);o.frustumCulled=false;own.push(o);scene.add(o)
   const q=new T.Object3D(),up=V(0,1,0),n=V(),spin=new T.Quaternion();let ex=0,ez=0,lx=0,lz=0,seen=0,since=0
   // A curve from where they stood a minute ago to their heels, arriving from a side they did not come from.
   function lay(){
@@ -440,16 +438,16 @@ export function create(ctx){
   }
   const shown=()=>{const a=o.instanceMatrix.array;for(let i=0;i<o.count;i++)if(sees(a[16*i+12],a[16*i+13],a[16*i+14],.2)&&off(a[16*i+12],a[16*i+14])<30)return true;return false}
   return {
-   start(){if(pastN<60||!lay()||shown()){o.visible=false;return false}m.opacity=.86;o.visible=true;seen=since=0;return true},
+   start(){if(pastN<60||!lay()||shown()){o.visible=false;return false}m.opacity=.95;o.visible=true;seen=since=0;return true},
    tick(s,t){
     const v=shown()
     if(v)seen+=dt
     if(!v&&seen<.4&&off(lx,lz)>C.relay&&!lay())return true                // until found, they keep up
     if(seen>=.4)since+=dt
-    m.opacity=.86*(1-smooth(C.dry,2*C.dry,since))                         // then they dry, as prints do
+    m.opacity=.95*(1-smooth(C.dry,2*C.dry,since))                         // then they dry, as prints do
     return !v&&(t>C.most||since>C.dry)||since>2*C.dry
    },
-   stop(){o.visible=false;m.opacity=.86}
+   stop(){o.visible=false}
   }
  })()
 
@@ -875,7 +873,7 @@ export function create(ctx){
     u.show.value=smooth(0,1,shown)*(1-smooth(0,1,leave))
     // It keeps the player in the middle of its sight, late. Along its own right and up, from the island's centre.
     const k=1-Math.exp(-dt/C.lag),rx=cos(azimuth),rz=-sin(azimuth)
-    const gx=clamp((player.x*rx+player.z*rz)/45,-1,1)*.36,gy=-.1-clamp((player.x*-sin(azimuth)+player.z*-cos(azimuth))/45,-1,1)*.13
+    const gx=clamp((player.x*rx+player.z*rz)/45,-1,1)*.25,gy=-.1-clamp((player.x*-sin(azimuth)+player.z*-cos(azimuth))/45,-1,1)*.13
     u.gaze.value.x+=(gx-u.gaze.value.x)*k;u.gaze.value.y+=(gy-u.gaze.value.y)*k
     if(blink<0&&(stared>3.5||t>until*.6))blink=0                          // once
     if(blink>=0&&blink<1){blink=min(1,blink+dt/C.blink);u.open.value=1-smooth(0,.45,blink)*(1-smooth(.55,1,blink))}

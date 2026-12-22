@@ -921,7 +921,7 @@ flashes.checked=!motion.matches
 motion.addEventListener('change',()=>{if(motion.matches)flashes.checked=false})
 let layerTime=0
 function frame(now){
- const dt=Math.min(.08,(now-last)/1000);last=now
+ const dt=Math.max(0,Math.min(.08,(now-last)/1000));last=now // never negative: a negative first frame wrecked the exposure (garish flashes)
  const inside=!!realm?.active
  const live=menu.open?0:dt
  if(!menu.open){
