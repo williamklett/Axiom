@@ -1,6 +1,7 @@
 // Things that do not belong here, and the small ways they change between takes.
 // Nothing in this file is dangerous. That is the point of it.
 import {Reflector} from 'three/examples/jsm/objects/Reflector.js'
+import * as sites from './places.js'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 const {sin,cos,tan,abs,atan,atan2,hypot,max,min,round,floor,sqrt,sign,PI}=Math
 const pick=a=>a[floor(Math.random()*a.length)]
@@ -29,7 +30,7 @@ export function create(ctx){
  for(let i=0;i<420;i++){dirt.fillStyle=rand()<.7?'rgba(24,16,10,.5)':'rgba(255,250,235,.5)';dirt.fillRect(rand()*256,rand()*256,1+rand()*2,1+rand()*2)}
  const grime=printed(stain);grime.wrapS=grime.wrapT=T.RepeatWrapping
  // Fourth colour channel carries gloss, so one material does cloth, rust and wet leather.
- const paint=new T.MeshPhongMaterial({vertexColors:true,map:grime,bumpMap:grime,bumpScale:.02,specular:0x9aa3a3,shininess:46})
+ const paint=new T.MeshPhongMaterial({vertexColors:true,map:grime,bumpMap:grime,bumpScale:.02,specular:0x474d4d,shininess:38})
  paint.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <specularmap_fragment>','#include <specularmap_fragment>\n specularStrength*=vColor.a;')}
  // Draws nothing but still throws a shadow.
  const ghost=new T.MeshBasicMaterial({colorWrite:false,depthWrite:false})
@@ -50,7 +51,8 @@ export function create(ctx){
      pos.push(v.x,v.y,v.z);nor.push(n.x,n.y,n.z)
      const w=wear(v.x,v.y,v.z),r=min(1,rust*smooth(.35,.9,w+.35*(1-smooth(0,.5,v.y))))
      c.set(color).lerp(rusty,r).multiplyScalar((tone?tone.getX(i):1)*(.76+.3*w)*(damp?.5+.5*smooth(-.02,damp,v.y):1))
-     col.push(c.r,c.g,c.b,gloss*(1-.8*r))
+     // Holes do not shine.
+     col.push(c.r,c.g,c.b,gloss*(1-.8*r)*(tone?smooth(.05,.6,tone.getX(i)):1))
      // Box-projected stains, so nothing is stretched.
      const a=abs(n.x),b=abs(n.y),d=abs(n.z)
      if(b>a&&b>d)uv.push(v.x*1.3,v.z*1.3);else if(a>d)uv.push(v.z*1.3,v.y*.9);else uv.push(v.x*1.3,v.y*.9)
@@ -134,6 +136,7 @@ export function create(ctx){
   return solid(geo)
  }
  // Flattened, wetter sand that follows the ground.
+ const grit=grime.clone();grit.repeat.set(5,5)
  function trodden(cx,cz,R,places){
   const [c,g]=board(256,256),px=v=>128+v/R*128
   const a=g.createRadialGradient(128,128,20,128,128,128)
@@ -147,7 +150,7 @@ export function create(ctx){
   const n=22,geo=new T.PlaneGeometry(2*R,2*R,n,n).rotateX(-PI/2),p=geo.attributes.position
   for(let i=0;i<p.count;i++)p.setXYZ(i,p.getX(i)+cx,ground(p.getX(i)+cx,p.getZ(i)+cz)+.022,p.getZ(i)+cz)
   geo.computeVertexNormals()
-  const o=new T.Mesh(geo,new T.MeshPhongMaterial({map:printed(c),transparent:true,depthWrite:false,specular:0x8b9494,shininess:60,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}))
+  const o=new T.Mesh(geo,new T.MeshPhongMaterial({map:printed(c),transparent:true,depthWrite:false,bumpMap:grit,bumpScale:.12,specular:0x2f3535,shininess:46,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}))
   o.receiveShadow=true;o.renderOrder=1;scene.add(o)
  }
  const radius=1.32
@@ -291,26 +294,26 @@ export function create(ctx){
  }
 
  // One raincoat, worn by its own shape. The hood hangs from y=0.
- const coatColor='#b08a1f'
+ const coatColor='#8f6d17'
  const coat=(()=>{
   const k=kit(0),n=26
   const prof=[[-1.24,.3,.19],[-1.2,.305,.195],[-1,.275,.175],[-.78,.245,.15],[-.6,.235,.14],[-.48,.235,.13],[-.41,.21,.115],[-.365,.13,.1],[-.34,.085,.085]]
   k.put(loft(prof.length,n,(i,j)=>{
    const [y,a,b]=prof[i],t=j/n*2*PI,f=1+(.02+.075*smooth(-.45,-1.2,y))*sin(t*7+y*2)
    return [sin(t)*a*f,y+(i<2?.018*sin(t*3):0),cos(t)*b*f,.82+.18*sin(t*7+y*2+1.2)]
-  },true),coatColor,[],.8)
+  },true),coatColor,[],.42)
   const hood=[[-.37,.09,.09],[-.34,.115,.115],[-.28,.128,.138],[-.2,.13,.148],[-.12,.118,.14],[-.055,.085,.108],[-.015,.04,.055],[0,.004,.004]]
   k.put(loft(hood.length,n,(i,j)=>{
    const [y,a,b]=hood[i],t=j/n*2*PI,front=min(t,2*PI-t),face=i>1&&i<6
    if(face&&front<.86)return [sin(t)*a*.72,y,-.05,.012] // nobody in it
    const brim=face&&front<1.2
    return [sin(t)*a*(brim?1.12:1),y,cos(t)*b-.012+(brim?.055:0),.92]
-  },true),coatColor,[],.8)
+  },true),coatColor,[],.42)
   for(const s of [-1,1]){
-   k.put(pipe([[s*.18,-.43,0],[s*.265,-.55,.005],[s*.3,-.8,.02],[s*.295,-1.06,.055]],.062,12,9),coatColor,[],.8)
-   k.put(rod(.054,.012,.054,10),'#040403',[s*.295,-1.063,.055]);k.put(box(.13,.055,.012),'#947219',[s*.13,-.86,.163,.12,s*.4],.7)
+   k.put(pipe([[s*.18,-.43,0],[s*.265,-.55,.005],[s*.3,-.8,.02],[s*.295,-1.06,.055]],.062,12,9),coatColor,[],.42)
+   k.put(rod(.054,.012,.054,10),'#040403',[s*.295,-1.063,.055]);k.put(box(.13,.055,.012),'#6f5512',[s*.13,-.86,.163,.12,s*.4],.7)
   }
-  k.put(box(.045,.8,.012),'#947219',[0,-.8,.163,-.09],.7)
+  k.put(box(.045,.8,.012),'#6f5512',[0,-.8,.163,-.09],.7)
   for(let i=0;i<5;i++)k.put(rod(.012,.01,.012,8),'#14120e',[0,-.52-i*.15,.151+i*.0135,PI/2],.9)
   k.put(rod(.003,.05,.003,5),'#2a2a28',[0,.02,-.01],.6)
   return k.geometry()
@@ -418,10 +421,10 @@ export function create(ctx){
  let omitted=null,extra=false
  const hiddenBefore=[]
  function mirror(){
-  const k=kit(.4),gilt='#7b6233',worn='#91743d',w=.62,h=1.5
+  const k=kit(.4),gilt='#7b6233',worn='#91743d',w=.64,h=1.72
   for(const s of [-1,1]){
    k.put(box(.075,h+.14,.05,.014),gilt,[s*(w/2+.025),h/2+.12,0],.8);k.put(box(.03,h+.02,.066,.012),worn,[s*(w/2+.045),h/2+.12,0],.8)
-   for(let i=0;i<14;i++)k.put(new T.SphereGeometry(.011,6,5),worn,[s*(w/2+.002),.2+i*.106,.03],.8)
+   for(let i=0;i<16;i++)k.put(new T.SphereGeometry(.011,6,5),worn,[s*(w/2+.002),.2+i*.106,.03],.8)
   }
   for(const y of [.08,h+.16]){k.put(box(w+.14,.08,.05,.014),gilt,[0,y,0],.8);k.put(box(w+.03,.03,.066,.012),worn,[0,y,0],.8)}
   for(let i=0;i<9;i++){const a=(i-4)*.3;k.put(new T.SphereGeometry(.05,8,6).scale(1,1.7,.5),gilt,[.17*sin(a),h+.2+.1*cos(a),0,0,0,-a],.8)}
@@ -435,7 +438,7 @@ export function create(ctx){
     void main(){
      vec3 dirt=texture2D(grime,st*vec2(.8,1.7)).rgb;
      // Silvering has gone at the edges and along the bottom.
-     vec2 e=min(st,1.-st)*vec2(.62,1.5);
+     vec2 e=min(st,1.-st)*vec2(.64,1.72);
      float bad=1.-smoothstep(0.,.13,min(e.x,e.y)+.22*(dirt.g-.62))+.55*(1.-smoothstep(0.,.2,st.y));
      vec2 bend=(dirt.rg-.7)*.012;
      vec3 c=mix(haze*.34,texture2D(tDiffuse,at.xy/at.w+bend).rgb*vec3(.78,.84,.8),live);
@@ -462,7 +465,9 @@ export function create(ctx){
    if(extra){stranger.visible=stood;stranger.position.set(x,y,z);stranger.rotation.y=ry;stranger.updateMatrixWorld()}
    for(let i=0;i<omitted.length;i++)omitted[i].visible=hiddenBefore[i]
   }
-  return {parts:[k.mesh(),pane],pane,alts:[{set:on=>{extra=on},text:'somebody is standing behind you in it',near:true}]}
+  // Tipped back, so that it takes in the skyline.
+  const stance=new T.Group();stance.rotation.x=-.13;stance.add(k.mesh(),pane)
+  return {parts:[stance],pane,alts:[{set:on=>{extra=on},text:'somebody is standing behind you in it',near:true}]}
  }
  function wardrobe(){
   const k=kit(.6),wood='#4a2f1d',W=1.06,H=1.86,D=.52
@@ -497,11 +502,11 @@ export function create(ctx){
   return t
  }
  function flat(w,h,map){return new T.Mesh(new T.PlaneGeometry(w,h).translate(0,h/2,0),new T.MeshLambertMaterial({map,alphaTest:.5,side:T.DoubleSide}))}
- const ink='#17130a',skin='#b39b86'
- // A face with no edge, all in one colour of chalk.
- const chalk='#d8d2bd',stare=['3 4 3 1','2 5 1 3','6 5 1 3','3 8 3 1','10 4 3 1','9 5 1 3','13 5 1 3','10 8 3 1'].map(r=>chalk+' '+r)
- const grin=['1 11 1 2','14 11 1 2','2 13 12 1','2 11 12 1','4 12 1 1','6 12 1 1','8 12 1 1','10 12 1 1','12 12 1 1'].map(r=>chalk+' '+r)
- const pupils=(a,b)=>[chalk+' '+a+' 6 1 1',chalk+' '+b+' 6 1 1']
+ const ink='#17130a',skin='#6e5b4c'
+ // A face with no edge, drawn in something that dried brown.
+ const brown='#1d0f0c',stare=['3 4 3 1','2 5 1 3','6 5 1 3','3 8 3 1','10 4 3 1','9 5 1 3','13 5 1 3','10 8 3 1'].map(r=>brown+' '+r)
+ const grin=['1 11 1 2','14 11 1 2','2 13 12 1','2 11 12 1','4 12 1 1','6 12 1 1','8 12 1 1','10 12 1 1','12 12 1 1'].map(r=>brown+' '+r)
+ const pupils=(a,b)=>[brown+' '+a+' 6 1 1',brown+' '+b+' 6 1 1']
  const body=['#2a2f3c 3 7 6 17',skin+' 4 1 4 6',ink+' 4 1 4 1',ink+' 5 3 1 2',ink+' 7 3 1 2',ink+' 5 6 3 1']
  const armsUp=[skin+' 1 0 2 9',skin+' 9 0 2 9','#2a2f3c 1 6 2 3','#2a2f3c 9 6 2 3'],armsDown=[skin+' 1 13 2 5',skin+' 9 13 2 5','#2a2f3c 1 7 2 6','#2a2f3c 9 7 2 6']
  const hatch=['#33241b 0 0 14 24','#5c3a28 2 2 10 22','#432a1d 3 4 8 7','#432a1d 3 13 8 9','#a58b45 10 12 1 2']
@@ -513,29 +518,29 @@ export function create(ctx){
  const common=['moved','turned','copied','missing']
  const plan=[
   {id:'shoes',type:'ring',name:'the ring of shoes',x:-14,z:14,rad:1.8,make:()=>ring(11,false),kinds:['outward','extra','shift','middle']},
-  {id:'gap',type:'ring',name:'the ring with a gap',x:44,z:22,rad:1.8,make:()=>ring(8,true),kinds:['prints','prints','filled','outward','middle']},
+  {id:'gap',type:'ring',name:'the ring with a gap',x:45,z:27,rad:1.8,make:()=>ring(8,true),kinds:['prints','prints','filled','outward','middle']},
   {id:'chair',set:'seats',name:'the school chair',x:2,z:-58,ry:PI,rad:.4,sink:.03,shade:[.42,.42],pads:[[0,.26]],make:chair,kinds:[...common,'scaled','shadow']},
   {id:'swing',set:'seats',name:'the swing',x:24,z:14,ry:.5,rad:1.5,pads:[[-1.28,.3],[1.28,.3]],shade:[1.6,1.1],make:swing,kinds:['moved','turned','missing']},
-  {id:'bicycle',set:'seats',name:'the bicycle',x:15,z:44,ry:.9,rad:.6,sink:.015,shade:[.62,.35],pads:[[0,.3]],make:bicycle,kinds:['swap','swap','moved','turned','shadow','copied']},
+  {id:'bicycle',set:'seats',name:'the bicycle',x:16,z:43,ry:.9,rad:.6,sink:.015,shade:[.62,.35],pads:[[0,.3]],make:bicycle,kinds:['swap','swap','moved','turned','shadow','copied']},
   {id:'vending',set:'machines',name:'the machine',x:28,z:-34,ry:-.7,rad:.7,shade:[.85,.75],pads:[[-.22,.42],[.22,.42]],make:vending,kinds:['swap','swap','moved','turned','copied']},
   {id:'tv',set:'machines',name:'the television',x:-34,z:-30,ry:1.1,rad:.5,lay:true,shade:[.62,.5],pads:[[0,.36]],make:television,kinds:['screen','screen','moved','turned','copied']},
-  {id:'telephone',set:'machines',name:'the telephone',x:-10,z:-44,ry:.3,rad:.3,sink:.02,shade:[.35,.35],pads:[[0,.14]],make:telephone,kinds:['swap','swap','moved','turned']},
+  {id:'telephone',set:'machines',name:'the telephone',x:-20,z:-54,ry:.3,rad:.3,sink:.02,shade:[.35,.35],pads:[[0,.14]],make:telephone,kinds:['swap','swap','moved','turned']},
   {id:'frame',set:'rooms',name:'the doorframe',x:-34,z:16,ry:1.9,rad:.8,shade:[.85,.3],pads:[[-.48,.1],[.55,.13]],make:threshold,kinds:['swap','swap','moved','copied','missing']},
   {id:'wardrobe',set:'rooms',name:'the wardrobe',x:-47,z:-14,ry:-PI/2,rad:.75,sink:.09,shade:[.85,.6],pads:[[-.27,.32],[.27,.32]],make:wardrobe,kinds:['swap','swap','turned','scaled','moved']},
   {id:'table',set:'rooms',name:'the table laid for six',x:32,z:-10,ry:.4,rad:1.8,shade:[1.5,1.1],pads:[[-.68,.7],[0,.75],[.68,.7]],make:supper,kinds:['swap','swap','missing']},
-  {id:'raincoats',set:'cloth',name:'the raincoats',x:-14,z:46,ry:2.4,rad:2.4,shade:[1.9,.35],pads:[[-2.05,.12],[2.05,.12]],make:washing,kinds:['swap','swap','turned']},
-  {id:'mirror',set:'rooms',name:'the mirror',x:-10,z:1,ry:2.4,rad:.45,sink:.12,shade:[.5,.28],pads:[[-.2,.14],[.2,.14]],make:mirror,kinds:['swap','swap','swap','missing']},
+  {id:'raincoats',set:'cloth',name:'the raincoats',x:-5,z:53,ry:2.9,rad:2.4,shade:[1.9,.35],pads:[[-2.05,.12],[2.05,.12]],make:washing,kinds:['swap','swap','turned']},
+  {id:'mirror',set:'rooms',name:'the mirror',x:-10,z:1,ry:2.4,rad:.45,sink:.1,shade:[.5,.28],pads:[[-.2,.14],[.2,.14]],make:mirror,kinds:['swap','swap','swap','missing']},
   {id:'face',type:'stuck',name:'the drawing on the rock',x:26,z:4,high:.82,make:()=>{
    const pic=flat(.36,.36,pixels(16,16,[...stare,...pupils(4,11),...grin]))
    return {pic,parts:[pic],alts:[{make:()=>pixels(16,16,[...stare,...pupils(3,10),...grin]),text:'it has looked away'},{make:()=>pixels(16,16,stare),text:'it has shut its mouth and gone blind'}]}
   },kinds:['swap']},
-  {id:'sunk',type:'pixel',name:'the figure in the sand',x:-28,z:38,rad:.35,facing:true,shade:[.3,.2],pads:[[0,.16]],make:()=>{
+  {id:'sunk',type:'pixel',name:'the figure in the sand',x:-38,z:29,rad:.35,steep:.8,facing:true,shade:[.3,.2],pads:[[0,.16]],make:()=>{
    const pic=flat(.62,1.24,pixels(12,24,[...body,...armsDown]));pic.position.y=-.86
    return {pic,parts:[pic],alts:[{make:()=>pixels(12,24,[...body,...armsUp]),text:'it has got its arms free'}]}
   },kinds:['swap','swap','moved','missing']},
   {id:'hatch',type:'stuck',name:'the very small door',x:-22,z:-46,high:.12,upright:true,make:()=>{
    const pic=flat(.2,.34,pixels(14,24,hatch))
-   return {pic,parts:[pic],alts:[{make:()=>pixels(14,24,[hatch[0],'#030303 2 2 10 22','#cfc9b8 4 9 1 1','#cfc9b8 7 9 1 1','#5c3a28 11 2 1 22']),text:'it is open, and occupied'}]}
+   return {pic,parts:[pic],alts:[{make:()=>pixels(14,24,[hatch[0],'#030303 2 2 10 22','#8d877a 4 9 1 1','#8d877a 7 9 1 1','#5c3a28 11 2 1 22']),text:'it is open, and occupied'}]}
   },kinds:['swap']}
  ]
  // Clearances: spawn, relays, tower door, and the walked line between them.
@@ -543,10 +548,16 @@ export function create(ctx){
   const t=max(0,min(1,(x*6-(z-32)*44)/1972))
   return hypot(x-6*t,z-32+44*t)
  }
- // Coral, the flooded path and the jar have no blockers of their own.
- const reserved=[[-17,6,1.2],[-21,-2,1.6],[16,3,1.2],[9.2,-10,1.4],[7.4,6,1],[-26,-8,4],[1.25,23.5,8]]
+ // Coral, the flooded path, the jar and the drowned have no blockers of their own.
+ const reserved=[[-17,6,1.2],[-21,-2,1.6],[16,3,1.2],[9.2,-10,1.4],[7.4,6,1],[-26,-8,4],[1.25,23.5,8],
+  ...[[14,1.4],[18,3.8],[22,-9],[31,13],[-15.2,7.9],[-19.8,-1.9],[-25,-5.1],[-21,15.5],[-10,31],[-4,-21],[14,-28],[9,36],[-27,20],[28,21],[-18,-17],[.4,39]].map(p=>[...p,1.5]),
+  ...(sites.PLACES??[]).map(p=>[p.x,p.z,p.r])]
+ // living.js digs holes and tells nobody; their mouths are an attribute (x,z,radius).
+ scene.traverse(o=>{const p=o.geometry?.attributes?.aPit;if(p)for(let i=0;i<p.count;i++)reserved.push([p.getX(i),p.getY(i),p.getZ(i)+.8])})
  const own=new Set() // our own entries in ctx.blockers
- function clear(x,z,rad,self,gap=3){
+ function clear(x,z,rad,self,gap=3,steep=self?.steep??.34){
+  const d=max(.5,rad)
+  if(max(abs(ground(x+d,z)-ground(x-d,z)),abs(ground(x,z+d)-ground(x,z-d)),abs(ground(x+d,z)+ground(x-d,z)-2*ground(x,z)))>2*d*steep)return false
   if(ground(x,z)<.42||nearPath(x,z)<4+rad||hypot(x,z-32)<5+rad)return false
   for(const r of ctx.relays)if(hypot(x-r.x,z-r.z)<4+rad)return false
   for(const r of reserved)if(hypot(x-r[0],z-r[1])<r[2]+rad)return false
@@ -666,7 +677,7 @@ export function create(ctx){
    let ok=false
    for(let i=0;i<260&&!ok;i++){
     const a=rand()*2*PI,r=i/260*13
-    it.x=p.x+sin(a)*r;it.z=p.z+cos(a)*r;ok=clear(it.x,it.z,it.rad)
+    it.x=p.x+sin(a)*r;it.z=p.z+cos(a)*r;ok=clear(it.x,it.z,it.rad,it)
    }
    if(!ok)continue
   }

@@ -28,7 +28,7 @@ const {sin,cos,hypot,PI,abs,max,min,floor,sqrt,sign}=Math
 const clamp=(v,a=0,b=1)=>max(a,min(b,v)), mix=(a,b,t)=>a+(b-a)*t
 
 // Colours of the one shared material, carried as vertex colours.
-const IRON=0x514941,RUST=0x9c5230,IVORY=0xe4ddd5,WOOD=0x7d6f5d,PALE=0xb3a48a,STONE=0x6d6d67,DARK=0x23282a,CLOTH=0xf3efe6
+const IRON=0x514941,RUST=0x9c5230,IVORY=0xe4ddd5,WOOD=0x7d6f5d,PALE=0xb3a48a,STONE=0x5c5c57,DARK=0x23282a,CLOTH=0xf3efe6
 
 export function create(ctx){
  const {T,scene,ground,player,torch,blockers}=ctx,hides=ctx.shared.hides
@@ -91,7 +91,7 @@ export function create(ctx){
     for(let i=0;i<=n;i++)P.block(mix(x0,x1,i/n),mix(z0,z1,i/n),r)
    },
    hide(x,z,r){hides.push({x:wx(x,z),z:wz(x,z),r})},
-   // o.shade(p,n) scales the colour; grime darkens what is near the sand unless o.clean.
+   // o.shade(p,n) scales the colour; grime darkens what is near the sand unless o.clean; o.plain has no stains.
    bake(geo,color,o={}){
     const g=geo.index?geo.toNonIndexed():geo,a=g.attributes.position,n=g.attributes.normal
     const uv=new Float32Array(a.count*2),rgb=new Float32Array(a.count*3)
@@ -99,10 +99,10 @@ export function create(ctx){
     for(let i=0;i<a.count;i+=3){
      // project the texture along each face's main axis
      p.fromBufferAttribute(n,i).add(q.fromBufferAttribute(n,i+1)).add(q.fromBufferAttribute(n,i+2))
-     const ax=abs(p.x),ay=abs(p.y),az=abs(p.z)
+     const ax=abs(p.x),ay=abs(p.y),az=abs(p.z),k0=o.plain?.02:.55
      for(let k=i;k<i+3;k++){
       p.fromBufferAttribute(a,k);q.fromBufferAttribute(n,k)
-      uv[2*k]=(ax>ay&&ax>az?p.z:p.x)*.55;uv[2*k+1]=(ay>=ax&&ay>=az?p.z:p.y)*.55
+      uv[2*k]=(ax>ay&&ax>az?p.z:p.x)*k0;uv[2*k+1]=(ay>=ax&&ay>=az?p.z:p.y)*k0
       const f=(o.clean?1:.45+.55*clamp((p.y-P.at(p.x,p.z))/.8))*(o.shade?o.shade(p,q):1)
       rgb[3*k]=paint.r*f;rgb[3*k+1]=paint.g*f;rgb[3*k+2]=paint.b*f
      }
@@ -123,7 +123,7 @@ export function create(ctx){
     P.add(g,color,(a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2,o)
    },
    rock(x,y,z,r,color=STONE,flat=.68){
-    const g=new T.IcosahedronGeometry(r,0).rotateX(rand()*6).rotateZ(rand()*6).scale(1.2,flat,1)
+    const g=new T.DodecahedronGeometry(r).rotateX(rand()*6).rotateZ(rand()*6).scale(1.2,flat,1)
     g.computeVertexNormals();P.add(g,color,x,y,z,{ry:rand()*6})
    },
    put(m){m.position.set(X,Y,Z);m.rotation.y=ry;scene.add(m);return m},
@@ -198,13 +198,13 @@ export function create(ctx){
   const cx=-1.88,cz=-.62,cy=at(cx,cz)
   for(const x of [-.36,.36])for(const z of [-.92,.92])box(cx+x,cy+.3,cz+z,.05,z<0?1:.75,.05,IRON)
   box(cx,cy+.36,cz,.74,.06,1.86,IRON)
-  box(cx,cy+.47,cz,.72,.16,1.84,CLOTH,{clean:true,shade:()=>.55});box(cx,cy+.53,cz+.3,.77,.1,1.2,0x59656b,{clean:true,shade:()=>.6})
-  box(cx,cy+.585,cz-.26,.77,.012,.2,CLOTH,{clean:true,shade:()=>.62});box(cx,cy+.59,cz-.68,.52,.1,.3,CLOTH,{clean:true,shade:()=>.62})
+  box(cx,cy+.47,cz,.72,.16,1.84,CLOTH,{clean:true,plain:true,shade:()=>.55});box(cx,cy+.53,cz+.3,.77,.1,1.2,0x59656b,{clean:true,plain:true,shade:()=>.6})
+  box(cx,cy+.585,cz-.26,.77,.012,.2,CLOTH,{clean:true,plain:true,shade:()=>.62});box(cx,cy+.59,cz-.68,.52,.1,.3,CLOTH,{clean:true,plain:true,shade:()=>.62})
   // Table, tin cup, and the lantern that can be woken.
   const tx=1.95,tz=-1.02,ty=at(tx,tz)
   box(tx,ty+.75,tz,.66,.05,1.1,WOOD,{shade:()=>.6})
   for(const x of [-.27,.27])for(const z of [-.47,.47])box(tx+x,ty+.36,tz+z,.06,.76,.06,WOOD,{shade:()=>.6})
-  rod(V(tx+.12,ty+.77,tz+.36),V(tx+.12,ty+.86,tz+.36),.04,IVORY)
+  rod(V(tx+.12,ty+.77,tz+.36),V(tx+.12,ty+.86,tz+.36),.04,IVORY,{shade:()=>.35})
   const lx=tx-.08,ly=ty+.78,lz=tz-.05
   rod(V(lx,ly,lz),V(lx,ly+.07,lz),.1,IRON);rod(V(lx,ly+.27,lz),V(lx,ly+.35,lz),.09,IRON,{end:.04})
   for(let i=0;i<4;i++)rod(V(lx+.08*cos(i*PI/2),ly+.05,lz+.08*sin(i*PI/2)),V(lx+.08*cos(i*PI/2),ly+.29,lz+.08*sin(i*PI/2)),.007,IRON)
@@ -439,7 +439,7 @@ export function create(ctx){
   let high=-9
   for(let i=0;i<8;i++)high=max(high,at(cos(i*PI/4),sin(i*PI/4)))
   for(let c=0;c<4;c++)for(let i=0;i<13;i++){
-   const a=(i+c%2*.5)*2*PI/13;P.rock(.96*cos(a),high-.12+c*.24,.96*sin(a),.25)
+   const a=(i+c%2*.5)*2*PI/13;P.rock(.98*cos(a),high-.12+c*.24,.98*sin(a),.235)
   }
   P.add(new T.CylinderGeometry(.8,.8,1,20,1,true),STONE,0,high+.28,0,{shade:()=>.35})
   for(let i=0;i<8;i++)P.block(.92*cos(i*PI/4),.92*sin(i*PI/4),.32)
@@ -448,7 +448,7 @@ export function create(ctx){
   rod(V(-1.15,high+1.75,0),V(1.15,high+1.75,0),.05,WOOD);rod(V(-.35,high+1.75,0),V(.35,high+1.75,0),.12,PALE,{sides:8})
   rod(V(.1,high+1.7,.1),V(.1,high+.25,.1),.013,PALE,{sides:4})
   // The lid leans on the kerb, inside face out: hasps, and scratches.
-  const o={rx:-.38,ry:0},Lz=1.62,gy=at(0,Lz)
+  const o={rx:-.38,ry:0},Lz=1.52,gy=at(0,Lz)
   const on=(x,y,z)=>V(x,gy+.72+y*cos(.38)+z*sin(.38),Lz-y*sin(.38)+z*cos(.38))
   for(let i=0;i<6;i++){const x=-.7+i*.28,c=on(x,0,0);box(c.x,c.y,c.z,.265,1.6-.35*abs(x)**2,.05,WOOD,o)}
   for(const y of [-.45,.45]){const c=on(0,y,.045);box(c.x,c.y,c.z,1.5,.09,.05,RUST,o)}
@@ -484,13 +484,13 @@ export function create(ctx){
     const u=a.getX(i),d=(h/2-a.getY(i))/h,X=x+u*(cut?cut(d):1)
     a.setXYZ(i,X,line(clamp(X,-4.79,4.79))-d*h,s+d*(.1*sin(u*5+x*3)+.09*d))
    }
-   g.computeVertexNormals();P.add(g,color,0,0,0,{clean:true})
+   g.computeVertexNormals();P.add(g,color,0,0,0,{clean:true,plain:true})
    for(const k of [-.42,.42])box(x+k*w,line(x+k*w)+.015,s,.03,.1,.03,PALE)
   }
   hang(-3.7,.4,1.7,1.45,CLOTH);hang(-1.6,.4,1.8,1.5,CLOTH);hang(1.5,.4,1.7,1.4,CLOTH);hang(3.5,.4,1.6,1.5,0xe9dfcb)
   hang(-2.7,-.4,1.1,1,0xd9d2c0);hang(3,-.4,.8,.7,CLOTH)
   // a nightshirt, arms and all
-  hang(1.6,-.4,.75,1.25,0xe7e3da,d=>.8+.45*d);for(const s of [-1,1])box(1.6+s*.5,line(1.6)-.32,-.4,.18,.62,.04,0xe7e3da,{rz:s*.45,clean:true})
+  hang(1.6,-.4,.75,1.25,0xe7e3da,d=>.8+.45*d);for(const s of [-1,1])box(1.6+s*.5,line(1.6)-.32,-.4,.18,.62,.04,0xe7e3da,{rz:s*.45,clean:true,plain:true})
   // the dry patch underneath
   const g=new T.PlaneGeometry(10.4,2.3,26,8).rotateX(-PI/2),a=g.attributes.position
   for(let i=0;i<a.count;i++){
@@ -498,7 +498,7 @@ export function create(ctx){
    if(edge){a.setX(i,a.getX(i)*(1+rand()*.05));a.setZ(i,a.getZ(i)*(1+rand()*.25))}
    a.setY(i,at(a.getX(i),a.getZ(i))+(edge?-.03:.035))
   }
-  g.computeVertexNormals();P.add(g,0xb9a888,0,0,0,{clean:true})
+  g.computeVertexNormals();P.add(g,0x9a8d72,0,0,0,{clean:true,shade:a=>.35+.65*clamp(3*(1-max(abs(a.x)/5.2,abs(a.z)/1.15)))})
   P.done()
  }
 

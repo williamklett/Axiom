@@ -147,7 +147,7 @@ function buildSound(){
    if(on===open&&(!on||t<openAt+.08))return
    open=on;openAt=t;g.cancelScheduledValues(t)
    if(on)g.setTargetAtTime(TUNE.volume,t,.06)
-   g.setTargetAtTime(0,on?t+.2:t,.035);g.setValueAtTime(0,on?t+.48:t+.3)
+   g.setTargetAtTime(0,on?t+.25:t,.03);g.setValueAtTime(0,on?t+.48:t+.3)
   },
   // Open or close a bus. Closing is quick and ends at a true zero.
   bus(name,v,tau){
@@ -330,8 +330,8 @@ export function create(ctx){
    if(q>.68&&!k.breathed){
     k.breathed=true                                            // at the ear, on the side they are on
     const side=(right<0?-1:1)*.55
-    sound.cue.noise({cut:900,cutTo:1500,q:1.3,attack:.3,decay:.35,level:.3,side})
-    sound.cue.noise({type:'lowpass',cut:480,cutTo:300,attack:.25,decay:.4,level:.16,side})
+    sound.cue.noise({cut:900,cutTo:1500,q:1.3,attack:.3,decay:.35,level:.75,side})
+    sound.cue.noise({type:'lowpass',cut:480,cutTo:300,attack:.25,decay:.4,level:.4,side})
    }
    if(q>=1){endCreep(C.gap,3);sting('close')}                   // endCreep cuts the pool, so it goes first
    return
@@ -359,7 +359,7 @@ export function create(ctx){
    cue.noise({cut:1500,cutTo:260,q:.6,attack:.002,decay:.13,level:.75})
    cue.noise({type:'lowpass',cut:600,cutTo:150,attack:.002,decay:.2,level:.7})
    cue.tone({hz:150,to:52,cut:700,attack:.002,decay:.2,level:.5})
-   cue.noise({cut:820,cutTo:380,q:1.2,at:.3,attack:.07,decay:.6,level:.4,side:.12})
+   cue.noise({cut:820,cutTo:380,q:1.2,at:.3,attack:.07,decay:.6,level:1.1,side:.12})
    hush.steps=clock+.8                                         // their own feet come back first
    hush.bed=hush.music=clock+TUNE.shock.after
    creepIn=max(creepIn,45)

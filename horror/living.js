@@ -18,7 +18,7 @@ export const TUNE={
   reach:2.2,warn:3.2,movers:2,moveAt:[50,170],moveFrom:30,moveBy:[3,7]},
  pits:{count:6,r:[.85,1.45],trip:.8,hop:.35,gap:14,reachX:40,reachZ:48,line:2.2,spawn:6,relay:6,door:6,
   fall:.6,dark:.3,deep:.95,rise:.7,toss:3,drop:-9,hear:9,echo:1.2,stride:2.37},
- pockets:{light:{g:5,fall:2},slide:.8,sea:.3,drift:[2,4.5],drops:110,pebbles:7,see:16,
+ pockets:{light:{g:5,fall:2},slide:.8,sea:.3,drift:[2,4.5],drops:170,pebbles:7,see:16,
   // rain: how much of the island's own rain is left while you stand inside
   list:[{kind:'light',x:-13,z:13,r:5,rain:.12},{kind:'heavy',x:12,z:12,r:4.5,rain:1},{kind:'still',x:-17,z:-14,r:5.5,rain:0},
    {kind:'slide',x:22,z:32,r:6,rain:.12},{kind:'reverse',x:17,z:-22,r:5,rain:.25}]},
@@ -648,7 +648,7 @@ export function create(ctx){
     vec3 p=vec3(position.x*c.w,0.,position.z*c.w),tail=vec3(0.);
     if(k<.5){y=fract(y+time*(.13+.05*s));tail.y=-.13;}                        // light: it goes back up
     else if(k<1.5){y=1.-fract(y+time*(3.+s));tail.y=.75;}                    // heavy: it is driven down
-    else if(k<2.5){tail.y=.055;}                                             // still: it waits
+    else if(k<2.5){tail.y=.075;}                                             // still: it waits
     else if(k<3.5){                                                          // slide: it falls sideways
      vec2 a=law[i].yz,b=vec2(-a.y,a.x);float w=sqrt(max(0.,1.-position.x*position.x));
      float f=fract(position.z*.5+.5+time*(.16+.08*s))*2.-1.;p.xz=(a*f*w+b*position.x)*c.w;tail.xz=-a*.34;}
