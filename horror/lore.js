@@ -23,11 +23,11 @@ export const TUNE={
  quiet:20               // the shack's gift, on top of the usual 60 s
 }
 
-// at: metres east and south of the place. inside: the shack's own frame, with a height above its floor.
+// at: metres east and south of the place. inside: the shack's own frame, height above the ground there, or above the ground at a second point (the table).
 export const FRAGMENTS=[
- {id:'path',place:'shack',kind:'page',inside:[-1,-.35,0],text:'Lamp out from 02.10. By 02.40 there were trees on the path. Nobody saw one move.'},
- {id:'tallies',place:'shack',kind:'plank',inside:[-.95,1.68,.12],text:'I cut one mark. I have the knife, and I cut one mark.'},
- {id:'oil',place:'shack',kind:'jar',inside:[1.74,-.7,.775],text:'LAMP OIL. Not to be opened this side of the rim. Ask the lanterns.'},
+ {id:'path',place:'shack',kind:'page',inside:[-1,-.35,.056],text:'Lamp out from 02.10. By 02.40 there were trees on the path. Nobody saw one move.'},
+ {id:'tallies',place:'shack',kind:'plank',inside:[-.95,1.72,.06],text:'I cut one mark. I have the knife, and I cut one mark.'},
+ {id:'oil',place:'shack',kind:'jar',inside:[1.74,-.7,.777,1.95,-1.02],text:'LAMP OIL. Not to be opened this side of the rim. Ask the lanterns.'},
  {id:'without',place:'The Bowl',kind:'tape',at:[-5,-7],when:'bowl',text:'We went down for him with lanterns. The last of us forgot hers, and walked out the other side.'},
  {id:'gulls',place:'slipway',kind:'page',at:[-3,-5],text:'Gulls all facing one patch of water, 19.40. Left the nets there and walked uphill.'},
  {id:'shone',place:'slipway',kind:'board',at:[3.5,-5],text:'Shone the lamp on the water to see what it was. It came to see what we were.'},
@@ -74,10 +74,11 @@ export function create(ctx){
  for(const f of FRAGMENTS){
   const h=home(f.place)
   if(!h)continue
-  let x,z,up=0,yaw=items.length*2.4
+  let x,z,gx,gz,up=0,yaw=items.length*2.4
   if(f.inside){ // the shack stands turned by 1.1
-   const [a,b,c]=f.inside,q=1.1
+   const [a,b,c,ta=a,tb=b]=f.inside,q=1.1
    x=h.x+a*cos(q)+b*sin(q);z=h.z-a*sin(q)+b*cos(q);up=c
+   gx=h.x+ta*cos(q)+tb*sin(q);gz=h.z-ta*sin(q)+tb*cos(q)
    yaw=f.kind==='plank'?q+PI:q-PI/2
   }else{
    const x0=x=h.x+f.at[0],z0=z=h.z+f.at[1]
@@ -85,11 +86,12 @@ export function create(ctx){
    if(!clear(x,z)){x=x0;z=z0}
    if(f.kind==='board')yaw=Math.atan2(h.x-x,h.z-z)+PI // read on the way in
   }
-  items.push({f,x,z,y:0,up,yaw,eye:f.kind==='board'?.52:.06,out:!f.when||gates.has(f.when)||found.has(f.id),mesh:null,slot:0})
+  items.push({f,x,z,gx:gx??x,gz:gz??z,y:0,floor:0,up,yaw,eye:f.kind==='board'?.52:.06,out:!f.when||gates.has(f.when)||found.has(f.id),mesh:null,slot:0})
  }
 
  // ---------- what: five small things, one draw each ----------
- const PALE=0xb3a48a,IVORY=0xd9cfbb,WOOD=0x7d6f5d,STONE=0x5c5c57,RUST=0x774630,DARK=0x1d2022,INK=0x2a2c33,CUT=0xd8c7a6
+ // dark on purpose: they are read by torch at arm's length, and pale things burn out there
+ const IVORY=0x857c67,WOOD=0x463e34,STONE=0x5c5c57,RUST=0x5a3423,DARK=0x1d2022,INK=0x16171c,CUT=0xa08e6c
  const paint=new T.Color(),turn=new T.Euler(),m4=new T.Matrix4()
  // type: 0 wood, 1 metal, 2 stone, 3 plain (see salt.js)
  function part(geo,color,type,x=0,y=0,z=0,rx=0,ry=0,rz=0){
@@ -102,7 +104,7 @@ export function create(ctx){
    uv[2*i]=flat?a.getZ(i):a.getY(i);uv[2*i+1]=a.getX(i)
    const k=.86+.14*sin(a.getX(i)*31+a.getZ(i)*23) // handled at one end more than the other
    rgb[3*i]=c.r*k;rgb[3*i+1]=c.g*k;rgb[3*i+2]=c.b*k
-   fin[2*i]=type;fin[2*i+1]=.5
+   fin[2*i]=type;fin[2*i+1]=.34
   }
   const out=new T.BufferGeometry()
   out.setAttribute('position',a);out.setAttribute('normal',n)
@@ -142,21 +144,22 @@ export function create(ctx){
   board:()=>[box(.052,1,.045,WOOD,0,0,.18,-.036,-.05,0,.03),...plank(.52,-.14),
    ...[-.03,.03].map(y=>box(.012,.012,.008,RUST,1,0,.52+y,.018))],
   plank:()=>plank(.09,-.2),
-  jar:()=>[part(new T.CylinderGeometry(.043,.04,.115,12),0x38443f,1,0,.058),part(new T.CylinderGeometry(.045,.045,.018,12),RUST,1,0,.123),
+  jar:()=>[part(new T.CylinderGeometry(.043,.04,.115,12),0x38443f,1,0,.058),part(new T.CylinderGeometry(.045,.045,.018,12),0x3b3029,1,0,.123),
    part(new T.CylinderGeometry(.0445,.0425,.062,8,1,true,-1.15,2.3),IVORY,3,0,.057),
    ...strokes(4,(i,k)=>part(new T.CylinderGeometry(.0455,.0455,.003,5,1,true,-.8+.2*k,1.2+.3*k),INK,3,0,.078-i*.012))]
  }
  const grain=ctx.surfaces?.lime,meshes=[]
  const material=grain?salt(T,grain,ctx.surfaces):new T.MeshPhongMaterial({vertexColors:true,side:T.DoubleSide})
  const at=new T.Vector3(),spin=new T.Quaternion(),lean=new T.Quaternion(),size=new T.Vector3(),normal=new T.Vector3()
- const UP=new T.Vector3(0,1,0),pose=new T.Matrix4()
+ const UP=new T.Vector3(0,1,0),SIDE=new T.Vector3(1,0,0),pose=new T.Matrix4()
  function put(i){
-  const y=ground(i.x,i.z);i.y=y+i.up
+  const y=ground(i.gx,i.gz);i.y=y+i.up;i.floor=y
   spin.setFromAxisAngle(UP,i.yaw)
-  if(!i.f.inside&&i.f.kind!=='board'){ // lie with the slope
+  if(i.f.kind==='page'||!i.f.inside&&i.f.kind!=='board'){ // lie with the slope
    normal.set(ground(i.x-.2,i.z)-ground(i.x+.2,i.z),.4,ground(i.x,i.z-.2)-ground(i.x,i.z+.2)).normalize()
    spin.premultiply(lean.setFromUnitVectors(UP,normal))
   }
+  if(i.f.kind==='jar'&&!i.f.inside){spin.multiply(lean.setFromAxisAngle(SIDE,-PI/2));i.y+=.038} // fallen over, label up
   i.mesh.setMatrixAt(i.slot,pose.compose(at.set(i.x,i.y,i.z),spin,size.setScalar(i.out?1:1e-4)))
   i.mesh.instanceMatrix.needsUpdate=true
  }
@@ -181,8 +184,8 @@ export function create(ctx){
  // ---------- the words ----------
  const style=document.createElement('style')
  style.textContent=`#lore,#lore-count{position:fixed;pointer-events:none;opacity:0;transition:opacity ${TUNE.fade}s ease;font-family:monospace}
-#lore{left:50%;bottom:25%;width:min(46ch,84vw);transform:translateX(-50%);text-align:center;font-size:14px;line-height:1.7;color:#ece5cf;text-shadow:0 0 9px #000,0 1px 3px #000}
-#lore-count{left:0;width:100%;bottom:calc(25% - 2.4em);text-align:center;font-size:11px;letter-spacing:.18em;color:#cfc9b6}
+#lore{left:50%;bottom:24%;width:min(54ch,92vw);transform:translateX(-50%);padding:1.1em 2.6em;text-align:center;font-size:14px;line-height:1.7;color:#ece5cf;text-shadow:0 0 5px #000,0 1px 2px #000;background:radial-gradient(closest-side,#000a,#0006 60%,#0000)}
+#lore-count{left:0;width:100%;bottom:calc(25% - 2.4em);text-align:center;font-size:11px;letter-spacing:.18em;color:#e2dcc8;text-shadow:0 0 4px #000,0 0 4px #000}
 body.clean :is(#lore,#lore-count),body:has(dialog[open]) :is(#lore,#lore-count){display:none}`
  const words=document.createElement('div'),count=document.createElement('div')
  words.id='lore';count.id='lore-count'
@@ -232,7 +235,7 @@ body.clean :is(#lore,#lore-count),body:has(dialog[open]) :is(#lore,#lore-count){
    }
    // The ground can shift, so look at one of them each frame.
    const one=items[walk=(walk+1)%items.length]
-   if(one&&abs(ground(one.x,one.z)+one.up-one.y)>.015)put(one)
+   if(one&&abs(ground(one.gx,one.gz)-one.floor)>.015)put(one)
 
    const cp=cos(s.pitch),fx=-sin(s.yaw)*cp,fy=sin(s.pitch),fz=-cos(s.yaw)*cp
    let best=null,most=TUNE.aim

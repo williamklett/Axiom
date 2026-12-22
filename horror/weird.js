@@ -34,6 +34,7 @@ export const EVENTS=[
 ]
 export const TUNE={
  first:[90,210],gap:[90,200],most:2,       // start of the first event; quiet after it; events per take
+ litter:42,
  calm:8,threat:.3,retry:1.5,patience:120,  // quiet needed; how long an event looks for a place before giving up
  force:5,                                  // #weird=<name>
  lighthouse:{stare:6,most:90},
@@ -44,7 +45,7 @@ export const TUNE={
  horizon:{close:30,stay:60,open:12,thick:2,shell:55},
  facing:{time:80,within:35,fewest:4},
  door:{near:14,far:22,wide:.43,most:150,to:[28,75],lost:45},
- sky:{hang:12,resume:5,more:4},
+ sky:{hang:12,resume:5,more:7},
  torch:{time:4,behind:5},
  leaving:{step:.5,within:40,fewest:4,pause:.7,rush:70,look:4,most:170,gap:.85},
  pit:{near:12,far:20,r:[1.25,2],most:150,fall:1.5,dark:1.1,wake:2.6},
@@ -192,10 +193,6 @@ export function create(ctx){
  {const film=document.getElementById('film');film?.after?film.after(sheet):document.body.append(sheet)}
  const dim=v=>{v=clamp(v);if(abs(v-dark)>.003||v!==dark&&(v===0||v===1)){dark=v;sheet.style.opacity=v}}
 
- // A second torch. It is always on at no strength: switching a light on would rebuild every shader mid-game.
- const lamp=new T.SpotLight(torch.color,0,torch.distance,torch.angle,torch.penumbra,torch.decay)
- scene.add(lamp,lamp.target)
-
  // ---------- Vegetation that island.js rewrites as the player moves (Fronds, Corollas) ----------
  // Corrected just before each draw, from a copy, so it can be put back as it was.
  let hole=null,wild=null,wildDirty=false
@@ -298,7 +295,7 @@ export function create(ctx){
     if(v){seen=true;return false}
     return seen||t>TUNE.twin.most
    },
-   stop(){if(copy)copy.visible=false}
+   stop(){if(copy){copy.visible=false;copy.geometry.dispose()}}
   }
  })()
 
@@ -510,13 +507,15 @@ export function create(ctx){
     let d=(i+.2+.6*rnd())/order.length*total,leg=legs[0];for(leg of legs){if(d<leg.l)break;d-=leg.l}
     const u=min(1,d/leg.l),a=rnd()*TAU,w=2+rnd()*4.5,x=mix(leg.a.x,leg.b.x,u)+w*cos(a),z=mix(leg.a.z,leg.b.z,u)+w*sin(a)
     if(hypot(x-spawn.x,z-spawn.z)<3||!clear(x,z,.5,.6,.35)||list.some(p=>hypot(p.x-x,p.z-z)<3))continue
-    const m=mesh(geos[kind]??=kinds[kind](),worn,{castShadow:true,receiveShadow:true}),ry=rnd()*TAU
+    const m=mesh(geos[kind]??=kinds[kind](),worn,{receiveShadow:true}),ry=rnd()*TAU;ctx.contact?.(x,z,kind==='chair'?.6:.36,.6)
     m.scale.setScalar(kind==='stone'?.75+.6*rnd():1)
     list.push({m,x,z,ry,hx:x,hz:z,hry:ry,tall:kind==='chair'?.9:.35,at:0});break
    }
   })
   function set(p,x,z,ry){p.x=x;p.z=z;p.ry=ry;p.m.position.set(x,land(x,z)-.015,z);p.m.rotation.y=ry}
-  return {list,set,home:p=>set(p,p.hx,p.hz,p.hry),seen:p=>sees(p.x,land(p.x,p.z)+p.tall/2,p.z,p.tall*.6),
+  let due=0
+  function cull(){if(now<due&&due-now<1)return;due=now+.5;for(const p of list)p.m.visible=off(p.x,p.z)<TUNE.litter}   // too small to see farther
+  return {list,set,cull,home:p=>set(p,p.hx,p.hz,p.hry),seen:p=>sees(p.x,land(p.x,p.z)+p.tall/2,p.z,p.tall*.6),
    near:d=>list.reduce((n,p)=>n+(off(p.x,p.z)<d),0)}
  })()
 
@@ -599,7 +598,7 @@ export function create(ctx){
     vec4 v=viewMatrix*vec4(p,1.);float d=length(v.xyz);
     lit=beam*smoothstep(.85,.955,-v.z/d)*min(1.,16./(d*d+4.));
     clear=(1.-smoothstep(8.,12.,d))*smoothstep(.12,.4,d);
-    gl_Position=projectionMatrix*v;gl_PointSize=clamp(tall*.021/max(.1,-v.z),2.,26.);
+    gl_Position=projectionMatrix*v;gl_PointSize=clamp(tall*.032/max(.1,-v.z),2.,26.);
    }`,
    fragmentShader:`uniform vec3 haze;uniform float show;varying float lit,clear;
    void main(){
@@ -637,25 +636,53 @@ export function create(ctx){
  })()
 
  // ============================================================ 10. SOMEONE ELSE'S TORCH
+ // Another real light would rebuild every shader in the middle of the game, or slow every pixel if it were always
+ // there. So: with your torch off it is a real light in place of yours, which costs nothing new. With your torch
+ // on, it is a sheet laid on the sand that works out the same light by itself, for four seconds.
  const beam=(()=>{
-  const C=TUNE.torch;let x=0,z=0,a=0,way=1,gone=0
+  const C=TUNE.torch,lamp=new T.SpotLight(torch.color,0,torch.distance,torch.angle,torch.penumbra,torch.decay)
+  lamp.visible=false;scene.add(lamp,lamp.target)
+  const M=26,SIZE=11,u={soil:{value:sandMesh?.material.map??grain},at:{value:V()},to:{value:V(0,0,-1)},lum:{value:V()},cone:{value:new T.Vector4(.87,.99,24,1.6)},density:{value:0}}
+  const pool=mesh(new T.PlaneGeometry(SIZE,SIZE,M,M).rotateX(-PI/2),new T.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,blending:T.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+   vertexShader:'varying vec3 w,n;void main(){w=(modelMatrix*vec4(position,1.)).xyz;n=normal;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}',
+   fragmentShader:`uniform sampler2D soil;uniform vec3 at,to,lum;uniform vec4 cone;uniform float density;varying vec3 w,n;
+   void main(){
+    vec3 l=at-w;float d=length(l);l/=d;
+    float f=smoothstep(cone.x,cone.y,dot(-l,to))*pow(max(d,.3),-cone.w)*pow(clamp(1.-pow(d/cone.z,4.),0.,1.),2.)*(.25+.75*max(0.,dot(normalize(n),l)));
+    vec2 st=vec2(w.x/188.+.5,.5-w.z/188.)*39.;vec3 mud=texture2D(soil,st.yx*.316).rgb,c=texture2D(soil,st).rgb*.75*(.5+mud*1.6);
+    float e=density*distance(cameraPosition,w);
+    gl_FragColor=vec4(c*lum*f*.3183*exp(-e*e),1.);
+    #include <colorspace_fragment>
+   }`}),{frustumCulled:false})
+  let x=0,z=0,a=0,way=1,gone=0,real=false
+  function drape(cx,cz){
+   const p=pool.geometry.attributes.position,n=pool.geometry.attributes.normal,h=SIZE/M;cx=round(cx/h)*h;cz=round(cz/h)*h;pool.position.set(cx,0,cz)
+   for(let j=0,i=0;j<=M;j++)for(let k=0;k<=M;k++,i++){
+    const a=cx+(k-M/2)*h,b=cz+(j-M/2)*h,y=land(a,b);p.setY(i,y+.03);n.setXYZ(i,(y-land(a+.4,b))/.4,1,(y-land(a,b+.4))/.4)
+   }
+   p.needsUpdate=n.needsUpdate=true
+  }
   return {
    start(s){
     if(s.pitch<-1||s.pitch>.6)return false
     a=yaw;way=random()<.5?-1:1;gone=0
     x=player.x+sin(a)*C.behind+cos(a)*way*1.2;z=player.z+cos(a)*C.behind-sin(a)*way*1.2
-    lamp.color.copy(torch.color);lamp.distance=torch.distance;lamp.angle=torch.angle;lamp.penumbra=torch.penumbra;lamp.decay=torch.decay
+    real=!torch.visible;lamp.visible=real;pool.visible=!real;lamp.intensity=0;lamp.color.copy(torch.color);lamp.distance=torch.distance;lamp.angle=torch.angle;lamp.penumbra=torch.penumbra;lamp.decay=torch.decay
     return true
    },
    tick(s,t){
-    if(sees(x,land(x,z)+1.45,z,.3))gone+=dt/.12                          // turn round, and nobody is there
+    if(sees(x,land(x,z)+1.45,z,.3)||real===torch.visible)gone+=dt/.12                          // turn round, and nobody is there
     const u=smooth(0,1,t/C.time),h=a-way*mix(-.75,.62,u)+.03*sin(t*5.1),d=8.5+1.6*sin(t*1.7)
     lamp.position.set(x,land(x,z)+1.42+.02*sin(t*7),z)
     lamp.target.position.set(x-sin(h)*d,land(x-sin(h)*d,z-cos(h)*d)+.15*sin(t*3.3),z-cos(h)*d)
     lamp.intensity=torch.intensity*smooth(0,.35,t)*(1-smooth(C.time-.4,C.time,t))*(1-min(1,gone))
+    if(!real){
+     const k=lamp.intensity,q=lamp.target.position;drape(q.x,q.z);u.at.value.copy(lamp.position);u.to.value.copy(q).sub(lamp.position).normalize()
+     u.lum.value.set(lamp.color.r*k,lamp.color.g*k,lamp.color.b*k);u.cone.value.set(cos(lamp.angle),cos(lamp.angle*(1-lamp.penumbra)),lamp.distance||99,lamp.decay);u.density.value=scene.fog?.density??0
+    }
     return t>C.time||gone>=1
    },
-   stop(){lamp.intensity=0}
+   stop(){lamp.intensity=0;lamp.visible=pool.visible=false}
   }
  })()
 
@@ -977,7 +1004,7 @@ export function create(ctx){
   if(warm)hide()
   if(s.take!==take){if(playing)end();take=s.take;pastN=0;pastAt=0;lastSeen.fill(now);roll(take)}
   if(s.dead>0)return
-  aim(s);remember()
+  aim(s);remember();litter.cull()
   if(ctx.shared.threat>TUNE.threat||ctx.shared.onStage?.())loud=now
   if(playing){
    let done=true

@@ -45,6 +45,7 @@ const TUNE={
   calm:90,                // after any attack the sea wants nothing for this long
   come:[1.7,2.5],stalk:[4.2,6.6],      // seconds; 'stalk' starts as it breaks the surface
   lead:[.6,1],follow:5.5,offshore:8,depth:3,side:4.5,
+  wall:71.5,closest:2.5,  // the drowned tenements stand past this radius; rise in front of them, at least this far out
   feint:.55,bluffSlap:.6,feintBeside:[2.6,3.6],rest:[.8,1.6],    // rest: from the false slap to the true strike's release
   rear:.55,patience:2.6,hold:.95,sink:3.2,
   weights:{sweep:.35,lash:.35,grab:.3}},
@@ -865,7 +866,8 @@ export function create(ctx){
  function berth(off,along,rate,dt,depth){
   if(sd>90)return
   let x=px(sd+off)-sz*along,z=pz(sd+off)+sx*along
-  for(let i=0;i<4&&ground(x,z)>-.7;i++){x+=sx*1.5;z+=sz*1.5}
+  while(off>H.closest&&hypot(x,z)>H.wall){off-=.75;x-=sx*.75;z-=sz*.75}
+  for(let i=0;i<4&&ground(x,z)>-.7&&hypot(x,z)<H.wall;i++){x+=sx*1.5;z+=sz*1.5}
   const dx=x-D.rx,dz=z-D.rz,l=hypot(dx,dz)
   if(l>.001){const k=min(1,rate*dt/l);D.rx+=dx*k;D.rz+=dz*k}
   D.ry+=(depth-D.ry)*(1-exp(-2*dt))

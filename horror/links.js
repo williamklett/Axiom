@@ -28,7 +28,8 @@ export const TUNE={
  waver:{reach:12,near:16},bathers:22,running:2.2,
  phone:{lead:7,x:-20,z:-54,level:.05,ring:[0,3]},     // where anomalies.js stands it
  law:{knolls:4,back:100,crest:.5,from:41,to:53,still:1, // the same numbers the player lives by (zones.js, laws.mjs)
-  ground:2.5,region:3.6,drain:1,held:20},             // seconds of breaking a zone's or a region's law; how long the Waver and Usher then stand off
+  ground:2.5,knoll:.8,region:3.6,drain:1,             // seconds of breaking a zone's law, the Knolls' (after its 4), a region's
+  held:20,near:30},                                   // how long the Waver and Usher then stand off; farther away than this it does not count
  lose:4.6,bowl:17,                                    // the Runner needs 3 s without sight of you; how near the Bowl's centre it is lost
  fade:5.5,                                            // how long missions.js holds the threat after a ring
  lantern:{reach:36,glow:.3,flare:.85,size:3.4},
@@ -240,7 +241,8 @@ export function create(ctx){
  const back=-cos(TUNE.law.back*PI/180)
  function breaks(h,o){                                  // seconds it may go on breaking this, or 0
   const L=TUNE.law,i=zoneAt(h.x,h.z)
-  if(i===KNOLLS&&h.streak>L.knolls||i===DUNE&&skyline(h.x,h.z)||i===HEAD&&cos(o.rotation.y)>back)return L.ground
+  if(i===KNOLLS&&h.streak>L.knolls)return L.knoll
+  if(i===DUNE&&skyline(h.x,h.z)||i===HEAD&&cos(o.rotation.y)>back)return L.ground
   if(h===H.runner)return 0                              // chase.js already holds it to the tower and the fen
   const a=ctx.zone(h.x,h.z);return a===1&&h.v<L.still||a===2&&h.v>L.still?L.region:0
  }
@@ -253,7 +255,7 @@ export function create(ctx){
  function bind(dt){
   const L=TUNE.law
   for(const {h,o,m,p} of frayed){
-   const live=h.state!=='gone'&&h.state!=='leaving'&&!(h!==H.runner&&held>0)&&!(h===H.runner&&(lost.t||h.state!=='run'))
+   const live=(h===H.runner||dist(h)<L.near)&&h.state!=='gone'&&h.state!=='leaving'&&!(h!==H.runner&&held>0)&&!(h===H.runner&&(lost.t||h.state!=='run'))
    const limit=live?breaks(h,o):0
    if(live)h.fray=limit?h.fray+dt/limit:max(0,h.fray-dt*L.drain/L.ground)
    else if(h.fray)h.fray=max(0,h.fray-dt/2)

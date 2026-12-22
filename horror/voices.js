@@ -18,6 +18,7 @@ const lerp=(a,b,k)=>a+(b-a)*k
 export const TUNE={
  volume:.5,             // everything here, after the compressor
  cap:12,                // sounds at once
+ heads:12,              // metres within which a voice gets the full (costly) head model; past it, a plain pan
  reach:5,fall:1.6,      // loudness is half at `reach` metres
  far:30,close:6,        // the approach layer runs between these
  scan:.5,               // seconds between looks at the scene
@@ -611,8 +612,8 @@ voice('silenceSuck','The air goes out of the place, then something leans on your
  return K.finish()
 })
 
-voice('sharedInhale','Nine people breathe in at once, and hold it.',0.53,
- {mouths:[9,2,12],together:[.8,0,1],long:[1.05,.5,2.5],size:[1.05,.7,1.5]},(o,ac,dest)=>{
+voice('sharedInhale','A row of people breathe in at once, and hold it.',0.53,
+ {mouths:[6,2,12],together:[.8,0,1],long:[1.05,.5,2.5],size:[1.05,.7,1.5]},(o,ac,dest)=>{
  const late=.4*(1-o.together)+.04,K=kit(ac,dest,o,o.long+late+.7),{R,sr,out}=K,n=round(o.mouths),end=late+o.long
  const bus=K.gain(1,out,K.room(1,.25,.2)),stops=[]
  for(let i=0;i<n;i++){
@@ -682,6 +683,8 @@ export const RAW=new Set(['whisperBehind'])            // already placed: at one
 
 // ================================================================ THE ENGINE
 
+// The whole game shares one AudioContext (horror/index.js), which pauses it with the menu. So this
+// never suspends anything: it goes quiet by closing its own fader, and finished voices come apart.
 let engine=null // made on the first key or click
 function build(){
  const ac=new (globalThis.AudioContext||globalThis.webkitAudioContext)()
@@ -721,7 +724,7 @@ function build(){
     if(live[i].loud>=loud)return NOTHING
     live[i].stop();live.splice(i,1)
    }
-   const space=spot&&!RAW.has(name)?spatial(ac,bus,FLAT.has(name)):null,v={owner,spot,space,loud,end:0,stop:null}
+   const space=spot&&!RAW.has(name)?spatial(ac,bus,FLAT.has(name)||hypot(spot.x-ear.x,spot.z-ear.z)>TUNE.heads):null,v={owner,spot,space,loud,end:0,stop:null}
    if(space)place(v)
    const ended=opts.ended
    v.stop=recipe(ac,space?space.input:bus,{...opts,level:(opts.level??1)*gain,ended(){space?.off();ended?.()}})

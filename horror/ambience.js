@@ -13,7 +13,8 @@
 // At most TUNE.voices places sound at once (a rare one-shot takes one of those seats). The others
 // have no nodes at all. score.js owns the wind, the surf, the footsteps and the moods: this file
 // only adds things that come from somewhere. It moves nothing and touches no other module, but it
-// does write ctx.shared.hush, 0..1: how deep the player is in the silence of the cairns. Nobody has to read it.
+// does write ctx.shared.hole, 0..1: how deep the player is in the silence of the cairns. Nobody has to read it.
+// It reads ctx.shared.hush (voices.js: the far figure takes a little of every sound) and tide (islet.js).
 import * as sites from './places.js'
 import * as laws from './zones.js'
 const {sin,cos,hypot,atan2,PI,max,min,abs,floor,exp,random}=Math,TAU=2*PI
@@ -22,9 +23,10 @@ const {sin,cos,hypot,atan2,PI,max,min,abs,floor,exp,random}=Math,TAU=2*PI
 export const TUNE={
  volume:.18,                             // master, after the compressor
  voices:5,events:3,                      // places at once; overlapping one-shots per place
+ ahead:.05,                              // one-shots are booked this far ahead, so a busy frame cannot clip their attack
  renew:.08,lapse:.25,                    // the master must be renewed or it is at zero within half a second
  fall:1.5,air:[700,14000],behind:.55,    // distance curve; cut-off far and near; what is behind you is duller
- pan:.85,
+ pan:.85,hush:.6,                        // share taken away while ctx.shared.hush is 1
  level:{mast:.45,trawler:.5,shack:.6,well:.55,walls:.55,causeway:.5,buoy:.6,slipway:.6,stakes:.42,washing:.65,
   tower:.45,head:.4,bowl:.42,dune:.42,knolls:.75},
  mast:{blink:4.4,open:.42,murmur:6,still:.3},          // blink and open: the lamp in places.js
@@ -32,7 +34,7 @@ export const TUNE={
  shack:{tick:[.5,9],cooling:90,board:[14,38],door:[6,15],breath:5.5},
  well:{lean:2.3,down:-.18,fall:[4,9],again:60,early:.35,lead:[1.6,3.2]},
  walls:{reach:3.5,blocked:.8,for:40},
- causeway:{drag:[5,10]},buoy:{gap:[14,38],most:7},
+ causeway:{drag:[5,10]},buoy:{gap:[14,38],most:7,crossing:-50,clear:45},
  slipway:{rope:[5,13],climb:6},
  stakes:{top:293.66,sour:55},                          // the first post's pitch; cents that one post is out
  washing:{snap:[2.2,7.5],peg:.4},
@@ -340,11 +342,11 @@ export const RECIPES={
   b.play(stones(ac),b.filter('lowpass',5200,-3,b.gain(.85,g)),{len,rate:.8+.3*b.r(),from:3*b.r()})
   const f=b.filter('bandpass',1900,.6,b.gain(.22,g));b.noise(f,{len});f.frequency.setValueAtTime(1900,b.t0);f.frequency.linearRampToValueAtTime(900,b.t0+len);return b.done()
  }),
- buoyBell:recipe(12,false,.8,(ac,dest,o)=>{ // {strokes}
+ buoyBell:recipe(12,false,.8,(ac,dest,o)=>{ // {strokes}. Low, so nobody takes it for the tide bell in islet.js, which is a warning
   const b=bench(ac,dest,o);let at=0
   for(let i=0;i<(o?.strokes||3);i++){
    const v=.6+.4*b.r()
-   for(const [k,l,d] of [[1,.4,3.4],[2.01,.17,2.2],[2.74,.2,1.6],[4.07,.08,.8],[5.9,.04,.35]])b.ping(311*k,l*v,d,{at,attack:.004})
+   for(const [k,l,d] of [[1,.4,3.4],[2.01,.17,2.2],[2.74,.2,1.6],[4.07,.08,.8],[5.9,.04,.35]])b.ping(139*k,l*v,d,{at,attack:.004})
    at+=1.15+.95*b.r()
   }
   return b.done()
@@ -514,7 +516,11 @@ export const SOURCES=[
  {name:'buoy',x:-92,z:31,radius:78,recipes:['buoyBell'],
   description:'A bell buoy far out past the islet, struck by whatever the swell is doing.',
   wrong:'The gaps are irregular but the count is not: one stroke for every take you have made, up to seven.',
-  think(q){const B=TUNE.buoy;if(q.due('bell',B.gap))q.fire('buoyBell',{strokes:clamp(q.s.take||1,1,B.most)},.8)}},
+  think(q){
+   const B=TUNE.buoy,tide=q.ctx.shared?.tide
+   if(q.p.x<B.crossing||tide?.open&&tide.left<B.clear)return                     // never over the tide bell
+   if(q.due('bell',B.gap))q.fire('buoyBell',{strokes:clamp(q.s.take||1,1,B.most)},.8)
+  }},
  {name:'slipway',x:4.4,z:62,radius:20,recipes:['rope','railSing'],
   description:'Rope and wet wood at the winch, and an iron rail that sings.',
   wrong:'The rail sings only while you are walking away from it, and climbs, as if something were coming up it.',
@@ -563,7 +569,7 @@ export const SOURCES=[
    if(!q.step||q.inside==='shack'||q.d>11)return
    const me=q.me,d=q.d,weight=1+.8*clamp((q.clock-(me.since??=q.clock)-10)/70),ux=d>.3?(q.p.x-q.at.x)/d:1,uz=d>.3?(q.p.z-q.at.z)/d:0
    // the nearer wall, then the farther
-   for(const [side,v] of [[1,.75],[-1,.5]])q.fire('echoStep',{at:.012+2*max(.5,9-side*d)/343,weight},v,{x:q.at.x+side*9*ux,z:q.at.z+side*9*uz})
+   for(const [side,v] of [[1,.75],[-1,.5]])q.fire('echoStep',{at:2*max(.5,9-side*d)/343,weight},v,{x:q.at.x+side*9*ux,z:q.at.z+side*9*uz})
   }},
  {name:'dune',x:-35,z:32.8,radius:15,recipes:['duneHiss'],
   where(p){const a=clamp(atan2(p.z,p.x),1.95,2.75);return {x:47*cos(a),z:47*sin(a)}},
@@ -646,9 +652,7 @@ export function create(ctx){
  // Going quiet: the fader falls at once, and every node is stopped.
  function silence(){if(ac){if(open)master(false);clear(.12);rare=null}}
  if(menu&&globalThis.MutationObserver)new MutationObserver(()=>{
-  if(!ac)return
-  if(menu.open){silence();setTimeout(()=>{if(menu.open)ac.suspend()},300)}
-  else ac.resume()?.catch?.(()=>{})
+  if(menu.open)silence()                                                      // the context is shared: index.js pauses it, not us
  }).observe(menu,{attributes:true,attributeFilter:['open']})
  globalThis.document?.addEventListener?.('visibilitychange',()=>{if(document.hidden)silence()})
 
@@ -706,7 +710,7 @@ export function create(ctx){
   spent(seat)
   if(seat.shots.length>=(seat.src.events||TUNE.events))return null
   const pan=panner(seat,at)
-  const stop=RECIPES[name](ac,pan,{...o,at:.01+(o.at||0),level,bend:plain?1:lower(),stretch:plain?1:1+stretch*TUNE.stretch.decay})
+  const stop=RECIPES[name](ac,pan,{...o,at:TUNE.ahead+(o.at||0),level,bend:plain?1:lower(),stretch:plain?1:1+stretch*TUNE.stretch.decay})
   const shot={stop,pan,at};seat.shots.push(shot);return shot
  }
 
@@ -725,7 +729,7 @@ export function create(ctx){
  // Distance, air, walls and the back of the head.
  function hear(q,b,inside,t){
   const A=TUNE.air,k=clamp(1-b.d/q.radius)
-  let cut=lerp(A[0],A[1],k*k)*lerp(TUNE.behind,1,(1+b.ahead)/2),gain=q.level*k**TUNE.fall*(1-hole)
+  let cut=lerp(A[0],A[1],k*k)*lerp(TUNE.behind,1,(1+b.ahead)/2),gain=q.level*k**TUNE.fall*(1-hole)*(1-TUNE.hush*clamp(shared.hush||0))
   if(inside&&q.src.name!==inside){cut=min(cut,TUNE.indoors.cut);gain*=TUNE.indoors.gain}
   else if(!inside&&q.src!==bowl&&q.src!==shack){                                // nothing much gets down into the Bowl
    const c=smooth(12,8,hypot(bowl.x-player.x,bowl.z-player.z));cut=min(cut,lerp(A[1],TUNE.bowl.cut,c));gain*=lerp(1,TUNE.bowl.gain,c)
@@ -815,7 +819,7 @@ export function create(ctx){
    const n=s.heel??floor(stride/PI),step=heel!==null&&n!==heel&&speed>.4;heel=n
    if(step){const gap=clock-stepAt;if(gap>.15&&gap<1.2)beat=lerp(beat,gap,.5);stepAt=clock}
 
-   hole=smooth(TUNE.cairns.edge,TUNE.cairns.core,hypot(cairns.x-player.x,cairns.z-player.z));shared.hush=hole
+   hole=smooth(TUNE.cairns.edge,TUNE.cairns.core,hypot(cairns.x-player.x,cairns.z-player.z));shared.hole=hole
    const common={clock,dt,speed,still:stillFor>.25,held,step,beat,stretch,inside:under(),north:cos(yaw)}
    if((pickIn-=dt)<=0){pickIn=.25;choose()}
    const tick=clock>=tickAt;if(tick)tickAt=clock+.04
