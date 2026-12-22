@@ -1,3 +1,4 @@
+import {hunter} from './wardrobe.mjs'
 // Two hunters. One chases. One almost never does.
 //   THE RUNNER  stands far off, then runs. Faster than a walk, slower than a run.
 //               It obeys the ground it is on: it cannot stop in the tower, and
@@ -6,7 +7,7 @@
 //               horizon, keeping pace with you. It never steps and never comes
 //               near. Look away and it was never there. (TUNE.mirror.sprint, off,
 //               lets about one in six stop copying you and come.)
-// Looks live in buildRunner and buildMirror only; everything else is behaviour.
+// Looks live in wardrobe.mjs; everything else is behaviour.
 const {sin,cos,hypot,atan2,PI,max,min,abs,exp,random}=Math
 
 // Every number. Metres, seconds, metres per second, radians.
@@ -52,36 +53,6 @@ const {runner:R,mirror:M,player:P,body:B}=TUNE
 const clamp=(x,a=0,b=1)=>max(a,min(x,b))
 const ease=(k,dt)=>1-exp(-k*dt)
 const wrap=a=>atan2(sin(a),cos(a))
-
-// ---------------------------------------------------------------- LOOKS
-// Contract for restyling: return a Group standing on y=0 and facing +z.
-// Optional userData: legs and arms are pairs of pivots swung about x; lamp is shown when lit.
-function limb(T,parent,mat,x,y,len,a,b){
- const m=new T.Mesh(new T.CylinderGeometry(a,b,len,7).translate(0,-len/2,0),mat)
- m.position.set(x,y,0);parent.add(m);return m
-}
-function buildRunner(T){
- const g=new T.Group(),torso=new T.Group(),dark=new T.MeshLambertMaterial({color:0x0c0e0f})
- torso.position.y=1.02;torso.rotation.x=.2;g.add(torso)
- const chest=new T.Mesh(new T.CylinderGeometry(.21,.13,.74,9).translate(0,.37,0),dark)
- chest.scale.z=.62;torso.add(chest)
- const head=new T.Mesh(new T.SphereGeometry(.115,10,8),dark)
- head.scale.set(.85,1.35,1);head.position.set(.03,.93,.07);head.rotation.z=.3;torso.add(head)
- g.userData.arms=[limb(T,torso,dark,-.24,.7,.98,.045,.025),limb(T,torso,dark,.24,.7,.98,.045,.025)]
- g.userData.legs=[limb(T,g,dark,-.1,1.04,1.04,.075,.04),limb(T,g,dark,.1,1.04,1.04,.075,.04)]
- return g
-}
-function buildMirror(T){ // 1.72 m; one flat dark shape, read only as an outline
- const g=new T.Group(),dark=new T.MeshLambertMaterial({color:0x07090a})
- const trunk=new T.Mesh(new T.CylinderGeometry(.19,.25,.86,10).translate(0,1.03,0),dark)
- trunk.scale.z=.62;g.add(trunk)
- const head=new T.Mesh(new T.SphereGeometry(.125,12,9),dark);head.scale.y=1.2;head.position.y=1.57;g.add(head)
- g.userData.arms=[limb(T,g,dark,-.24,1.42,.7,.05,.035),limb(T,g,dark,.24,1.42,.7,.05,.035)]
- g.userData.legs=[limb(T,g,dark,-.095,.72,.72,.085,.055),limb(T,g,dark,.095,.72,.72,.085,.055)]
- const lamp=new T.Mesh(new T.SphereGeometry(.09,10,8),new T.MeshBasicMaterial({color:0xfff0cc,fog:false}))
- lamp.position.set(0,1.27,.17);lamp.visible=false;g.add(lamp);g.userData.lamp=lamp
- return g
-}
 
 // ---------------------------------------------------------------- SOUND
 // Permanent nodes; playing something only moves gains.
@@ -221,7 +192,7 @@ export function create(ctx){
  }
 
  // ================================================== 1. THE RUNNER
- const run=Object.assign(body(buildRunner(T)),{mode:'gone',timer:0,age:0,hunt:0,look:0,spent:0,lost:0,beat:0,rest:0,last:0,gap:0,lx:0,lz:0,foot:0,road:0,pinned:0,loop:0,called:false,bx:0,bz:0,listen:0})
+ const run=Object.assign(body(hunter(true,ctx.surfaces.lime)),{mode:'gone',timer:0,age:0,hunt:0,look:0,spent:0,lost:0,beat:0,rest:0,last:0,gap:0,lx:0,lz:0,foot:0,road:0,pinned:0,loop:0,called:false,bx:0,bz:0,listen:0})
  function runnerReset(){run.mode='gone';run.timer=R.first+random()*R.firstSpread;run.group.visible=false;sound.hold('air',0,0)}
  function runnerGone(){run.mode='gone';run.timer=t+R.cool+random()*R.coolSpread;run.group.visible=false;sound.hold('air',0,0);release('runner')}
  // Far off, in front of the player if possible. It avoids starting in the fen
@@ -329,7 +300,7 @@ export function create(ctx){
  // ================================================== 2. THE MIRROR
  // nx,nz: across the line halfway between you and it, fixed when it appears.
  // tx,tz: where your exact reflection is; the figure drifts after it.
- const mir=Object.assign(M.enabled?body(buildMirror(T)):{},{mode:'gone',timer:0,age:0,life:0,away:0,tx:0,tz:0,y:0,nx:0,nz:0,
+ const mir=Object.assign(M.enabled?body(hunter(false,ctx.surfaces.lime)):{},{mode:'gone',timer:0,age:0,life:0,away:0,tx:0,tz:0,y:0,nx:0,nz:0,
   since:0,moving:0,lost:0,held:0,lx:0,lz:0,road:0,turns:false,sightings:0})
  function mirrorReset(){mir.mode='gone';mir.timer=M.first+random()*M.firstSpread;mir.group.visible=false}
  function mirrorGone(){mir.mode='gone';mir.timer=t+M.every+random()*M.everySpread;mir.group.visible=false;release('mirror')}

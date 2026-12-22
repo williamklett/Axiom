@@ -3,6 +3,8 @@
 //
 // ctx (stable for the page's life):
 //   T, scene, cam            three.js namespace, scene, camera
+//   surfaces, sedge, scrub  shared texture maps and instanced island vegetation
+//   contact(x,z,r,amount)   darken the terrain directly beneath a prop
 //   ground(x,z) -> y         terrain height; below ~0.04 is sea
 //   zone(x,z) -> 0|1|2       0 strand, 1 tower, 2 fen
 //   regions                  from laws.mjs
@@ -70,7 +72,7 @@ export function initHorror(ctx){
  // pace(): speed multiplier for a step from (x,z) in unit direction (dx,dz).
  // island.js multiplies the player's step by it, so space can stretch.
  const warp=live.find(m=>m.name==='space')
- return {pace(x,z,dx,dz){
+ return {sheltered:(x,z)=>ctx.shared.indoors?.(x,z),pace(x,z,dx,dz){
   if(!warp||warp.off||!warp.inst.pace)return 1
   try{const k=warp.inst.pace(x,z,dx,dz);return k>.05&&k<4?k:1}catch(e){warp.off=true;return 1}
  },update(s){

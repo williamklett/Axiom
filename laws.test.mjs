@@ -144,7 +144,7 @@ test('selection favors taller descendants on high ground and retains local track
   assert.deepEqual(high.past,before)
  }
  assert.ok(heights(high)>heights(low)+40)
- const stem=4*(size*24+24)+2
+ const stem=4*(size*size/2+size/2)+2
  assert.ok(trail.population[stem]<high.population[stem])
  assert.equal(trail.population[0],high.population[0])
 })
@@ -154,4 +154,18 @@ test('turnover leaves a stable center until hostile laws dissolve the observer',
  const lost=dissipation(ambient,.3,1,2)
  assert.ok(lost>.98)
  assert.ok(dissipation(lost,0,0,2)<.01)
+})
+
+import {hunter} from './horror/wardrobe.mjs'
+test('chase figures have full silhouettes and independent limb pivots',()=>{
+ const texture=new T.Texture()
+ for(const runner of [true,false]){
+  const model=hunter(runner,texture)
+  const bounds=new T.Box3().setFromObject(model)
+  assert.ok(bounds.max.y>1.55&&bounds.max.z-bounds.min.z>.25)
+  assert.equal(new Set([...model.userData.arms,...model.userData.legs]).size,4)
+  assert.equal(model.userData.arms.length,2)
+  assert.equal(model.userData.legs.length,2)
+  if(!runner)assert.equal(model.userData.lamp.visible,false)
+ }
 })

@@ -395,7 +395,7 @@ sand.onBeforeCompile=shader=>{
  shader.uniforms.contactMap={value:occlusion}
  shader.fragmentShader='uniform sampler2D wrack,contactMap;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
   #include <map_fragment>
-  float ao=texture2D(contactMap,vMapUv/26.).r;
+  float ao=texture2D(contactMap,vMapUv/39.).r;
   vec3 mud=texture2D(map,vMapUv.yx*.316).rgb;
   vec3 stones=texture2D(wrack,vMapUv*1.57).rgb;
   float gravel=smoothstep(.06,.20,mud.g);
@@ -414,8 +414,8 @@ for(const [x,z,r] of [...stones,...trunks.map(a=>[a.x,a.z,.48])]){
   shoots.push([V(b,ground(b,c)-.14,c),h*1.5,h,scatter()*PI,scatter()*.4-.2])
  }
 }
-grove(grassURL,shoots,.042)
-grove(leavesURL,twigs,.017)
+const sedge=grove(grassURL,shoots,.042)
+const scrub=grove(leavesURL,twigs,.017)
 for(const a of trunks){
  for(let i=0;i<6;i++){
   const angle=i*2.4,x=a.x+cos(angle)*.74,z=a.z+sin(angle)*.74
@@ -838,7 +838,7 @@ function burnFrame(dt){
 }
 
 // Horror layer hook. Everything frightening lives in ./horror.
-const horror=initHorror({T,scene,cam,ground,zone,regions,player,torch,blockers,relays,door,say,record,burnMode,music:audio,
+const horror=initHorror({T,scene,contact,sedge,scrub,surfaces:{lime,bark:bark.map,wrack,halo:halo.material.map},cam,ground,zone,regions,player,torch,blockers,relays,door,say,record,burnMode,music:audio,
  tower:{x:X,z:Z,h:H},
  lift(v){gait.vy=v},
  kill(clue){
@@ -852,7 +852,7 @@ const burnSun=new T.Color(0x9944ff),burnRose=new T.Color(0xff0928),burnFog=new T
 const baseSun=sun.color.clone(),baseRose=rose.color.clone(),baseFog=scene.fog.color.clone()
 let last=performance.now()
 seaFans(scene,ground,V(X,H,Z),contact,flora)
-flora.plant(scene,grasses,branches,ground)
+flora.plant(scene,grasses.filter(([x,z])=>!horror.sheltered(x,z)),branches,ground)
 casualties({scene,ground,blockers,contact})
 resetWalk()
 highland(scene,marineLight)

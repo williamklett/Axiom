@@ -1,7 +1,7 @@
 // Each two-metre patch holds a lineage. A generation is synchronous, so a
 // successful trait can only spread by one neighboring patch per turnover.
 const clamp=n=>Math.min(1,Math.max(0,n))
-export const size=48,period=2.25
+export const size=80,period=2.25
 export function selection(ground,seed=1907){
  const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
  const count=size*size,soil=new Float32Array(count),tracks=new Float32Array(count)
