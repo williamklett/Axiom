@@ -1,3 +1,4 @@
+import {negative,casualties} from './presence.js'
 import {seaFans} from './reef.js'
 import {tidePool,spray} from './weather.js'
 import wrackURL from './materials/wrack.webp'
@@ -557,6 +558,7 @@ onkeydown=e=>{
  if(menu.open||e.ctrlKey||e.altKey||e.metaKey)return
  if(e.code==='Tab'||e.code==='Space')e.preventDefault()
  if(e.repeat||dead)return
+ double.act(e.code)
  if(burnMode){
   if(ending===4&&e.code==='Enter')location.reload()
   if(e.code==='KeyJ'&&state.jar&&ending<2){state.open=!state.open;state.next=state.open?16*(1+Math.floor((beatNow+4)/16)):null;until=0;return}
@@ -775,6 +777,8 @@ const burnSun=new T.Color(0x9944ff),burnRose=new T.Color(0xff0928),burnFog=new T
 const baseSun=sun.color.clone(),baseRose=rose.color.clone(),baseFog=scene.fog.color.clone()
 let last=performance.now(),stride=0
 seaFans(scene,ground,V(X,H,Z),contact)
+casualties({scene,ground,blockers,contact})
+const double=negative({scene,ground,blockers,halo:halo.material.map})
 const pool=tidePool(scene,wind,dome,terrain,sea)
 spray(scene,wind,haze,density)
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
@@ -826,8 +830,9 @@ function frame(now){
   scene.fog.density+=((foreign?.034:.014)-scene.fog.density)*blend
   density.value=scene.fog.density
  }
+ double.update({player,yaw,pitch,elapsed,dt:menu.open?0:dt,torch,probes,keys,top,dead,ending,take,value})
  pool.visible=cam.position.distanceTo(pool.position)<33
- recordFrame(scene,cam,elapsed,dt)
+ recordFrame(scene,cam,elapsed,dt,double.root)
  requestAnimationFrame(frame)
 }
 pause();frame(last)
