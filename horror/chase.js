@@ -1,4 +1,6 @@
 // Two hunters. One chases. One pointedly does not, until it does.
+// Only the Runner is live: the base game has its own mirror figure (presence.js),
+// so THE MIRROR is off unless TUNE.mirror.enabled is set before create().
 //   THE RUNNER  stands far off, then runs. Faster than a walk, slower than a run.
 //               It obeys the ground it is on: it cannot stop in the tower, and
 //               in the fen it only lurches while you move.
@@ -29,6 +31,7 @@ export const TUNE={
   slump:2.5,fade:3,back:1.8,cool:40,coolSpread:30,
   gait:[.95,.95,2],hear:48,breath:6},                        // two quick steps and a gap
  mirror:{
+  enabled:false, // presence.js already puts a double in the game
   // [x, z, heading of the line's normal]. One is chosen per take, then kept.
   lines:[[0,15,0],[-9,-6,PI/2],[9,-4,PI/2],[2,-30,0]],
   first:20,after:10,near:6,far:18,along:26,gone:26,appearMin:14,resolve:2,
@@ -214,14 +217,15 @@ export function create(ctx){
  const run=Object.assign(body(buildRunner(T)),{mode:'gone',timer:0,age:0,hunt:0,look:0,spent:0,lost:0,beat:0,rest:0,last:0,gap:0,lx:0,lz:0,foot:0,road:0,count:0})
  function runnerReset(){run.mode='gone';run.timer=R.first+random()*R.firstSpread;run.count=0;run.group.visible=false;sound.hold('air',0,0)}
  function runnerGone(){run.mode='gone';run.timer=t+R.cool+random()*R.coolSpread;run.group.visible=false;sound.hold('air',0,0);end()}
- // Far off, in front of the player and off tower ground if possible.
+ // Far off, in front of the player if possible. It avoids starting in the fen
+ // unless the player is there, since fen ground would hold it back from the off.
  function runnerPlace(){
   for(let i=0;i<24;i++){
    const wide=i<16?R.view:PI,a=atan2(-sy,-cy)+(random()*2-1)*wide,r=R.near+random()*(R.far-R.near)
    const x=player.x+sin(a)*r,z=player.z+cos(a)*r
-   if(!open(x,z)||(i<8&&zone(x,z)===1))continue
+   if(!open(x,z)||(i<20&&zone(x,z)===2&&zone(player.x,player.z)!==2))continue
    run.x=x;run.z=z;run.mode='stand';run.last=r;run.lx=player.x;run.lz=player.z;run.count++
-   run.age=run.hunt=run.look=run.spent=run.lost=run.beat=run.rest=run.gap=run.foot=run.road=run.detour=run.alpha=0
+   run.age=run.hunt=run.look=run.spent=run.lost=run.beat=run.rest=run.foot=run.road=run.detour=run.alpha=0
    run.face=run.a=toPlayer(run)
    sound.hit('low',.5,pan(run),1.1)
    return true
@@ -243,7 +247,7 @@ export function create(ctx){
    run.alpha=min(1,run.age/R.resolve)
    if(run.alpha>.5&&seen(run))run.look+=dt
    run.face=toPlayer(run);wait(dt);threat(.12)
-   if((run.age>R.stand&&run.look>R.noticed)||run.age>R.standMax){run.mode='run';run.last=dist(run);sound.hit('low',.7,side,.7)}
+   if((run.age>R.stand&&run.look>R.noticed)||run.age>R.standMax){run.mode='run';run.last=dist(run);run.gap=-R.speed;sound.hit('low',.7,side,.7)}
   }else if(run.mode==='run'){
    run.hunt+=dt
    // Rule 2: in a hiding place and out of its sight for 3 s, you are lost to it.
@@ -267,7 +271,7 @@ export function create(ctx){
    run.face=run.moved?run.a:want
    // Rule 6: it tires when close, or when it is not gaining.
    const now=dist(run)
-   run.gap+=((now-run.last)/dt-run.gap)*ease(3,dt);run.last=now
+   run.gap+=((now-run.last)/dt-run.gap)*ease(.7,dt);run.last=now // slow enough to see past a lurch or a rock
    if(d<R.tireNear||run.gap>-R.gaining)run.spent+=dt
    threat(.25+.75*(1-d/R.near))
    if(run.lost>=R.lose||run.spent>=R.tire||run.hunt>=R.huntMax){run.mode='tired';run.age=0}
@@ -294,7 +298,7 @@ export function create(ctx){
  }
 
  // ================================================== 2. THE MIRROR
- const mir=Object.assign(body(buildMirror(T)),{mode:'gone',line:null,timer:0,age:0,watched:0,ignored:0,strain:0,off:0,undone:false,mine:0,theirs:0,nx:0,nz:0})
+ const mir=Object.assign(M.enabled?body(buildMirror(T)):{},{mode:'gone',line:null,timer:0,age:0,watched:0,ignored:0,strain:0,off:0,undone:false,mine:0,theirs:0,nx:0,nz:0})
  // A short memory of the player, for being late.
  const N=256,mt=new Float64Array(N),mx=new Float32Array(N),mz=new Float32Array(N),ma=new Float32Array(N),ml=new Uint8Array(N)
  let head=0,filled=0
@@ -425,7 +429,7 @@ export function create(ctx){
    if(s.take!==take){
     take=s.take;t0=s.elapsed;t=0;done=false;hunting=null;quietFrom=-1e9
     px=player.x;pz=player.z;vx=vz=v=still=lull=0;k=1
-    runnerReset();mirrorReset()
+    runnerReset();if(M.enabled)mirrorReset()
    }
    const live=!(s.dead>0||s.top||s.won)
    sound.master(live&&!s.muted)
@@ -445,7 +449,7 @@ export function create(ctx){
    // Where space.js has made your ground long, a close hunter's ground is long too.
    k+=((s.speed>P.moving?clamp(s.speed/(shift?P.run:P.walk),TUNE.stretch.min,1):1)-k)*ease(6,s.dt)
    remember(s.yaw)
-   runnerUpdate(s);mirrorUpdate(s)
+   runnerUpdate(s);if(M.enabled)mirrorUpdate(s)
   }
  }
 }

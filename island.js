@@ -13,6 +13,7 @@ import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {regions,zone,borders,exposure} from './laws.mjs'
 import {initHorror} from './horror/index.js'
+import {relief} from './horror/terrain.js'
 import skyURL from './breach.png'
 import soilURL from './sand.png'
 const $=s=>document.querySelector(s), menu=$('dialog')
@@ -97,7 +98,7 @@ function ground(x,z){
  const r=hypot(x*.98,z*.86)
  const dune=2.7*Math.exp(-((x-6)**2+(z+16)**2)/300)
  const raw=1.65+dune+.31*sin(x*.33+z*.22)+.21*cos(z*.55)+.12*sin(.84*x-.4*z)+.04*cos(x*2+z)
- return raw-.18*Math.max(0,r-52)-.05*Math.max(0,-x-22)
+ return raw-.18*Math.max(0,r-52)-.05*Math.max(0,-x-22)+relief(x,z)
 }
 const terrain=new T.PlaneGeometry(188,188,376,376).rotateX(-PI/2)
 const pts=terrain.attributes.position,colors=[]

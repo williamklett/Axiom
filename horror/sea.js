@@ -146,7 +146,7 @@ function buildArm(T){
  flesh.frustumCulled=false;arm.add(flesh)
 
  // One sucker: a raised pale rim round a dark cup, opening along +y.
- const cup=new T.LatheGeometry([[.92,-.3],[1.04,.08],[.9,.3],[.68,.25],[.42,.06],[.24,.03],[.17,-.12],[0,-.14]].map(p=>new T.Vector2(...p)),16)
+ const cup=new T.LatheGeometry([[.92,-.55],[1.04,.08],[.9,.3],[.68,.25],[.42,.06],[.24,.03],[.17,-.12],[0,-.14]].map(p=>new T.Vector2(...p)),16)
  const cp=cup.attributes.position,cc=new Float32Array(cp.count*3)
  const rim=new T.Color(0xe2d3bd),hole=new T.Color(0x2a1715)
  for(let i=0;i<cp.count;i++){
@@ -199,13 +199,13 @@ function buildArm(T){
    // Two staggered rows, crowding and shrinking toward the tip.
    const side=n%2?1:-1,s=.16+.82*(1-(1-(n+.5)/N)**1.35),f=s*R,j=min(R-1,Math.floor(f)),g=f-j
    frameAt(j)
-   const r=radius(s),a=side*.5,ca=cos(a),sa=sin(a),k=r*.33,o=j*3
+   const r=radius(s),a=side*.5,ca=cos(a),sa=sin(a),k=r*.37,o=j*3
    const nx=ux*ca+sx*sa,ny=uy*ca+sy*sa,nz=uz*ca+sz*sa
    const bx=ny*tz-nz*ty,by=nz*tx-nx*tz,bz=nx*ty-ny*tx
    e[0]=bx*k;e[1]=by*k;e[2]=bz*k;e[4]=nx*k;e[5]=ny*k;e[6]=nz*k;e[8]=-tx*k;e[9]=-ty*k;e[10]=-tz*k
    for(let q=0;q<3;q++){
     const d=q===0?nx:q===1?ny:nz
-    e[12+q]=centre[o+q]+(centre[o+3+q]-centre[o+q])*g+d*r*.9
+    e[12+q]=centre[o+q]+(centre[o+3+q]-centre[o+q])*g+d*r*.97
    }
    suckers.setMatrixAt(n,m)
   }
