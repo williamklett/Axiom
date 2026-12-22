@@ -196,3 +196,39 @@ test('the hoist answers once, withdraws and keeps clear of active hunts',()=>{
  advance(400,580,2)
  assert.equal(bell.visible,false)
 })
+
+import {create as createCensus,censusFrame} from './horror/census.mjs'
+test('the blackout conceals every population change at the longest game timestep',()=>{
+ let previous=0
+ for(let j=0;j<=235;j++){
+  const {stage,lid,power}=censusFrame(j*.08)
+  if(stage!==previous)assert.equal(lid,1)
+  assert.ok(power>=0&&power<=1)
+  previous=stage
+ }
+ assert.equal(previous,5)
+ assert.equal(censusFrame(19).power,0)
+})
+test('the ward collects three in-game views, respects reduced motion and yields to a hunt',()=>{
+ const scene=new T.Scene(),player=new T.Vector3(),aperture=new T.Vector4()
+ let hunting=false
+ const shared={onStage:()=>hunting},notes=[],stored=[]
+ const archive={frames:[0,1,2].map(()=>({texture:new T.Texture()})),capture:-1}
+ const visit=createCensus({scene,player,aperture,archive,shared,cam:new T.PerspectiveCamera(),
+  surfaces:{lime:new T.Texture()},ground:()=>0,blockers:[],record:n=>notes.push(n)})
+ const room=scene.getObjectByName('Observation'),crowd=scene.getObjectByName('Census')
+ const tick=t=>visit.update({take:1,dt:.05,elapsed:t,yaw:0,muted:true,reduced:true})
+ for(let j=0;j<700;j++){
+  tick(j/20)
+  assert.equal(shared.lid,0)
+  if(archive.capture>=0){stored.push(archive.capture);archive.capture=-1}
+  if(j===540)assert.equal(crowd.children[0].count,96)
+ }
+ assert.deepEqual(stored,[0,1,2])
+ assert.equal(notes.length,1)
+ assert.equal(room.visible,true)
+ hunting=true;tick(35)
+ assert.equal(room.visible,false)
+ assert.equal(crowd.visible,false)
+ assert.equal(aperture.z,0)
+})

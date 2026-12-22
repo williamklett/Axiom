@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 // Render the world in linear light. Keep captions outside the optical effects.
-export function recorder(gl){
+export function recorder(gl,archive){
  const hdr=gl.extensions.has('EXT_color_buffer_float')
  const frame=new T.WebGLRenderTarget(1,1,{
   type:hdr?T.HalfFloatType:T.UnsignedByteType,
@@ -14,7 +14,7 @@ export function recorder(gl){
  const copy=new T.Scene()
  copy.add(new T.Mesh(new T.PlaneGeometry(2,2),new T.MeshBasicMaterial({map:frame.texture})))
  const uniforms={
-  dustTravel:{value:new T.Vector2()},loss:{value:0},drift:{value:new T.Vector3()},
+  lid:{value:0},dustTravel:{value:new T.Vector2()},loss:{value:0},drift:{value:new T.Vector3()},
   imprint:{value:imprint.texture},light:{value:0},ghost:{value:0},
   picture:{value:frame.texture},clock:{value:0},size:{value:new T.Vector2()},
   gain:{value:1},turn:{value:new T.Vector2()}
@@ -25,7 +25,7 @@ export function recorder(gl){
   fragmentShader:`
    varying vec2 tex;
    uniform sampler2D picture,imprint;
-   uniform float light,ghost,loss;
+   uniform float light,ghost,loss,lid;
    uniform vec3 drift;
    uniform vec2 dustTravel;
    uniform vec2 size,turn;
@@ -104,12 +104,18 @@ export function recorder(gl){
     c+=vec3(.72,.83,.87)*debris;
     float grain=hash(floor(tex*size)+floor(clock*24.));
     c+=(grain-.5)*(.056-.031*min(1.,c.g));
+    // Darken from both edges of the lens. No white exposure on return.
+    if(lid>0.){
+     float edge=abs(v.y+.036*sin(v.x*5.))+.24*v.x*v.x;
+     c*=1.-smoothstep(.63-.79*lid,.75-.79*lid,edge);
+    }
     gl_FragColor=vec4(c,1.);
    }`})
  scene.add(new T.Mesh(new T.PlaneGeometry(2,2),mat))
 
  let lastYaw=0,lastPitch=0
- return function render(world,cam,now,dt,pulse,loss,drift,reduced){
+ return function render(world,cam,now,dt,pulse,loss,drift,reduced,lid=0){
+  uniforms.lid.value=lid
   uniforms.loss.value=reduced?0:loss
   uniforms.drift.value.copy(drift)
   uniforms.light.value=pulse.light
@@ -127,6 +133,11 @@ export function recorder(gl){
   uniforms.gain.value+=(1.49-.53*sky-uniforms.gain.value)*(1-Math.exp(-dt*3))
   gl.setRenderTarget(frame)
   gl.render(world,cam)
+  if(archive?.capture>=0){
+   gl.setRenderTarget(archive.frames[archive.capture])
+   gl.render(copy,camera)
+   archive.capture=-1
+  }
   if(pulse.capture){
    gl.setRenderTarget(imprint)
    gl.render(copy,camera)

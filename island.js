@@ -1,3 +1,5 @@
+import {tenements} from './horror/tenements.mjs'
+import {apertureGLSL,reliefMap} from './horror/eclipse.mjs'
 import {dissipation} from './selection.mjs'
 import {succession} from './succession.mjs'
 import {highland} from './highland.js'
@@ -28,7 +30,8 @@ const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
 const scene=new T.Scene(), cam=new T.PerspectiveCamera(61,1,.045,350)
 const gl=new T.WebGLRenderer({antialias:true})
 document.body.prepend(gl.domElement)
-const recordFrame=recorder(gl)
+const archive={frames:Array.from({length:3},()=>new T.WebGLRenderTarget(384,216)),capture:-1}
+const recordFrame=recorder(gl,archive)
 onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();gl.setPixelRatio(Math.min(devicePixelRatio,1.35,Math.sqrt(2450000/(innerWidth*innerHeight))));gl.setSize(innerWidth,innerHeight)}
 onresize()
 scene.fog=new T.FogExp2(0x53596b,.015)
@@ -60,12 +63,15 @@ const breath={value:1},haze={value:scene.fog.color},density={value:scene.fog.den
 const pulse=exposures(),surge={value:0}
 const discharge=new T.DirectionalLight(0xcbd8ff,0)
 scene.add(discharge)
-const marineLight={surge,blackout:{value:0},source:{value:discharge.position},airTime:wind,sky:{value:sky},radiance:breath,haze,density}
+const burnMode=location.hash==='#burn'
+const aperture=new T.Vector4(0,-1,0,0)
+const marineLight={pressure:{value:burnMode?null:reliefMap()},aperture:{value:aperture},surge,blackout:{value:0},source:{value:discharge.position},airTime:wind,sky:{value:sky},radiance:breath,haze,density}
 const heavens=`
 uniform sampler2D sky;
 uniform float radiance,density,airTime,surge;
 uniform vec3 source;
 uniform vec3 haze;
+${burnMode?'vec3 witness(vec3 d,vec3 c){return c;}':apertureGLSL}
 vec3 skyLight(vec3 d){
  float u=.5+atan(d.x,-d.z)/6.283185;
  float v=min(.996,.405+.379*asin(clamp(d.y,-1.,1.)));
@@ -82,6 +88,7 @@ vec3 skyLight(vec3 d){
  c+=power*vec3(.01,.064,.065)*smoothstep(.44,.56,u);
  float veil=smoothstep(.014,.034,density);
  c*=mix(vec3(1.),vec3(.65,.17,.46),veil);
+ c=witness(d,c);
  vec3 overcast=mix(haze,c,smoothstep(-.025,.11+.16*veil,d.y));
  float arc=pow(max(dot(d,normalize(source)),0.),12.);
  return overcast*vec3(.88,.81,1.)+surge*vec3(.72,.89,1.)*(.42+arc*3.6)*(.42+overcast);
@@ -670,7 +677,7 @@ function hud(){
  audio.volume=dead?0:.29*(1-fade*.85)
 }
 // The Burn shares the island but runs on the soundtrack's 16-beat clock.
-const burnMode=location.hash==='#burn'
+
 const state={seen:0,items:[],jar:false,open:false,erased:false,next:null}
 const jar={x:-26,z:-8}
 let footNoise
@@ -841,7 +848,7 @@ function burnFrame(dt){
 
 // Horror layer hook. Everything frightening lives in ./horror.
 const horror=initHorror({T,scene,contact,sedge,scrub,surfaces:{lime,plate,bark:bark.map,wrack,halo:halo.material.map},cam,ground,zone,regions,player,torch,blockers,relays,door,say,record,burnMode,music:audio,
- footAudio:()=>context,
+ aperture,archive,footAudio:()=>context,
  tower:{x:X,z:Z,h:H},
  lift(v){gait.vy=v},
  kill(clue){
@@ -859,6 +866,12 @@ flora.plant(scene,grasses.filter(([x,z])=>!horror.sheltered(x,z)),branches,groun
 casualties({scene,ground,blockers,contact})
 resetWalk()
 highland(scene,marineLight)
+if(!burnMode){
+ scene.fog.color.setHex(0x634950)
+ sun.color.setHex(0xe9ded4)
+ rose.color.setHex(0xff5238)
+ tenements(scene,marineLight,lime)
+}
 const pool=tidePool(scene,wind,dome,terrain,sea)
 spray(scene,wind,haze,density)
 let lastGrowth=-1
@@ -877,7 +890,7 @@ function frame(now){
   else for(let i=0;i<4&&!dead;i++){move(dt/4);updateProbes(dt/4);survival(dt/4)}
   hud()
   }
-  horror.update({dt,elapsed,heel:Math.floor(gait.phase/PI),yaw,pitch,loc,speed,value,take,dead,top,won,foreign,muted})
+  horror.update({dt,elapsed,heel:Math.floor(gait.phase/PI),reduced:motion.matches||!flashes.checked,yaw,pitch,loc,speed,value,take,dead,top,won,foreign,muted})
  }
  const ecology=flora.update(elapsed,player)
  epoch=ecology.generation
@@ -909,8 +922,8 @@ function frame(now){
  mist.position.y=.06*sin(elapsed*2)
  wind.value=motion.matches&&menu.open?wind.value:now*.001
  breath.value=1+.15*sin(elapsed*.51)+.09*sin(elapsed*.21)+(won?.26:0)
- sun.intensity=1.6*breath.value
- rose.intensity=.85+.42*sin(elapsed*.33)
+ sun.intensity=1.6*breath.value*(1-.83*aperture.z)
+ rose.intensity=.85+.42*sin(elapsed*.33)+1.84*aperture.z
  if(!won)beacon.color.setScalar(.72+2.6*Math.max(0,cos(wind.value*1.4))**8).multiply(new T.Color(1,.123,.037))
  beam.visible=won
  beam.rotation.y=elapsed*.49
@@ -932,7 +945,7 @@ function frame(now){
   scene.fog.density+=((foreign?.034:.015)-scene.fog.density)*blend
   density.value=scene.fog.density
  }
- pulse.step(dt,flashes.checked&&active&&!menu.open,yaw)
+ pulse.step(dt,!aperture.z&&flashes.checked&&active&&!menu.open,yaw)
  surge.value=pulse.light
  marineLight.blackout.value=pulse.ghost+pulse.light
  discharge.position.set(-sin(pulse.heading),.41,-cos(pulse.heading))
@@ -940,7 +953,7 @@ function frame(now){
  pool.visible=cam.position.distanceTo(pool.position)<33
  cam.updateMatrixWorld()
  beaconDirection.set(X,H+17,Z).applyMatrix4(cam.matrixWorldInverse).normalize()
- recordFrame(scene,cam,elapsed,dt,pulse,entropy,beaconDirection,motion.matches)
+ recordFrame(scene,cam,elapsed,dt,pulse,entropy,beaconDirection,motion.matches,active?horror.lid():0)
  requestAnimationFrame(frame)
 }
 pause();frame(last)
