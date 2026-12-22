@@ -10,20 +10,20 @@
 // Phases: idle > nose > probe > draw            the harmless warning
 //         idle > come > stalk > (feint > rest) > rear > sweep | lash > hold
 //                                                     > reach > grab
-//         and then stalk again, or sink.
+//         and then sink. Most attacks are bluffs: stalk > (feint) > sink.
 //
 // HOW TO GET OUT OF A GRAB: sprint inland (hold Shift, run away from the sea)
-// for TUNE.grab.escape seconds in total. The coils slacken as you do it.
+// for TUNE.grab.escape seconds in total. The coils slacken the moment you start.
 // Speeds are set against the walker in footing.mjs: walk 1.88 m/s, sprint 4.85.
 const TUNE={
  shore:{level:.04,open:-.3,rays:24,step:1.5,reach:42,every:.2,ease:4},
  attention:{
   band:9,                 // metres from the waterline where it notices
-  gain:.025,              // per second in the band, torch on, walking
+  gain:.0125,             // per second in the band, torch on, walking
   dark:.5,                // x this with the torch off
   seaward:2.2,facing:.35, // x this with the torch on and pointed at the sea (dot > facing)
   running:1.6,runSpeed:2.8, // x this above runSpeed m/s
-  wet:.3,                 // added per second while standing on the wet sheet
+  wet:.12,                // added per second while standing on the wet sheet
   fall:.018,              // lost per second outside the band
   threat:.8,threatFrom:.3},
  wake:{from:.2,far:25,near:15,speed:9,turn:2.4,ease:1.6,fade:.8,maxShore:34,
@@ -38,20 +38,24 @@ const TUNE={
   bend:.42,bendTip:.004,  // stiffness at the root and at the tip
   gravity:9.8,tone:.7,    // tone: how much of its own weight the muscle carries
   air:.25,water:2.6,grip:.35,fastest:46},
- probe:{at:.6,band:8,nose:2.6,feel:[4,6.5],draw:2.4,again:[7,14],reach:5.5,memory:1.5,keep:1.5,flinch:1.1},
- hunt:{at:1,band:6,limit:9,grace:45,after:.3,
-  come:[1.7,2.5],stalk:[2.7,4.8],again:[1.7,2.8],   // seconds; 'stalk' starts as it breaks the surface
+ probe:{at:.6,band:8,nose:2.6,feel:[4,6.5],draw:2.4,again:[7,14],reach:5.5,memory:1.5,keep:2.1,flinch:.8},
+ hunt:{at:1,band:6,limit:9,
+  grace:60,               // seconds into a take before anything here may kill
+  every:180,              // seconds spent near the water between lethal attempts; the rest are bluffs
+  calm:90,                // after any attack the sea wants nothing for this long
+  come:[1.7,2.5],stalk:[4.2,6.6],      // seconds; 'stalk' starts as it breaks the surface
   lead:[.6,1],follow:5.5,offshore:8,depth:3,side:4.5,
-  feint:.35,feintBeside:[2.6,3.6],rest:[.8,1.6],    // rest: from the false slap to the true strike's release
-  rear:.55,patience:2.6,persist:.4,strikes:3,hold:.95,sink:3.2,
+  feint:.55,bluffSlap:.6,feintBeside:[2.6,3.6],rest:[.8,1.6],    // rest: from the false slap to the true strike's release
+  rear:.55,patience:2.6,hold:.95,sink:3.2,
   weights:{sweep:.35,lash:.35,grab:.3}},
  sweep:{time:1.5,arc:1.2,inland:6},
  lash:{fall:[.26,.5],width:1.05,past:1.2},
- grab:{reach:2.3,speed:4.3,catch:1.05,settle:.45,time:3,slowest:.8,fastest:3,
+ grab:{reach:2.3,speed:4.3,catch:1.05,settle:.45,time:4,slowest:.6,fastest:3,
   escape:1.2,             // seconds of sprinting inland, in total, that frees the player
+  first:{time:7,escape:.7}, // the first one is a lesson
   sprint:2.4,             // m/s of the player's own that counts as sprinting without Shift
   walk:.15,run:.42,       // how much of the player's own step still counts while held
-  tight:.6,loose:1.25,longest:7},
+  tight:.6,loose:1.25,longest:10},
  second:{from:3,beside:[9,13],offshore:6},
  surface:{size:34,cells:54,points:15,lift:.075,hump:.5},
  drops:140,
@@ -159,7 +163,7 @@ function makeChain(ground,{length,count:n,base,tip,taper}){
   power:1,lag:.3,               // muscle strength; seconds before the tip hears what the root heard
   lay:0,bx:1,bz:0,              // 0 slack arches up, 1 slack bows sideways along (bx,bz)
   wave:.5,rate:2,               // travelling curl along the body
-  curl:0,limp:0,slick:0,sunk:false,
+  curl:0,limp:0,slick:0,sunk:false,ceil:99, // ceil: nothing rises above this
   coil:0,cx:0,cy:0,cz:0,cr:.6,turn:1,
   rocks:[]}
  const D=drive
@@ -216,11 +220,13 @@ function makeChain(ground,{length,count:n,base,tip,taper}){
     const px=D.cx+cos(an)*r,pz=D.cz+sin(an)*r,py=D.cy+.42+j*.085+end*(.28+.1*sin(clock*2.3))
     gx+=(px-gx)*k;gy+=(py-gy)*k;gz+=(pz-gz)*k;w+=(17-w)*k;zeta+=(.6-zeta)*k
    }
+   if(gy>D.ceil)gy=D.ceil
    const wet=y[i]<0,drag=1-min(.6,(2*zeta*w+(wet?C.water:C.air))*h),k=w*w*h*h*(1-.92*D.limp)
    const g=wet?.04:1-C.tone*(1-D.limp)
    let vx=(x[i]-ox[i])*drag,vy=(y[i]-oy[i])*drag,vz=(z[i]-oz[i])*drag
    const v=hypot(vx,vy,vz);if(v>most){const c=most/v;vx*=c;vy*=c;vz*=c}
    ox[i]=x[i];oy[i]=y[i];oz[i]=z[i]
+   if(y[i]>D.ceil)vy-=(y[i]-D.ceil)*.03
    x[i]+=vx+(gx-x[i])*k;y[i]+=vy+(gy-y[i])*k-C.gravity*g*h*h;z[i]+=vz+(gz-z[i])*k
   }
   ox[0]=x[0];oy[0]=y[0];oz[0]=z[0];x[0]=D.rx;y[0]=D.ry;z[0]=D.rz
@@ -292,7 +298,8 @@ function skin(T){
  for(let i=0;i<n*n;i++){
   const u=i%n/n,v=floor(i/n)/n,vein=1-abs(2*b(u,v)-1)
   const blot=smooth(.42,.6,a(u,v)*.6+c(u,v)*.4)
-  const g=120+70*blot+34*c(u,v)+26*e(u,v)-46*vein**6
+  const spot=smooth(.62,.7,b(u,v)*.55+c(u,v)*.45),fold=max(0,sin(v*TAU*7+2.5*a(u,v)))**5
+  const g=112+72*blot+34*c(u,v)+26*e(u,v)-46*vein**6-62*spot-30*fold
   d[i*4]=min(255,g+8);d[i*4+1]=min(255,g-5*blot);d[i*4+2]=min(255,g);d[i*4+3]=255
  }
  const m=skinMap=new T.DataTexture(d,n,n)
@@ -315,7 +322,10 @@ function flesh(T,opts,uniforms,film){
    normal=normalize(normal+wet*vec3((f0-f1)*.95,(f0-f2)*.6,0.));`:''}`)
    .replace('#include <opaque_fragment>',`
    float rim=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),2.8);
-   outgoingLight+=rim*vec3(.13,.19,.2)*(.45+.55*wet)+diffuseColor.rgb*vec3(.055,.034,.03);
+   outgoingLight+=rim*vec3(.13,.19,.2)*(.45+.55*wet)+diffuseColor.rgb*vec3(.045,.042,.036);
+   // Held against the lamp it must not burn out to white.
+   outgoingLight/=1.+1.7*max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
+   outgoingLight=min(outgoingLight,vec3(.40,.41,.39));
    #include <opaque_fragment>`)
  }
  mat.customProgramCacheKey=()=>'sea-flesh'+film
@@ -324,12 +334,12 @@ function flesh(T,opts,uniforms,film){
 
 function buildTentacle(T,chain,{rings:R,sides:K,suckers:M}){
  const group=new T.Group(),{n,rad,X,Y,Z}=chain,uniforms={slide:{value:0},wet:{value:1}}
- const map=skin(T).clone();map.repeat.set(2,9);map.needsUpdate=true
+ const map=skin(T).clone();map.repeat.set(3,20);map.needsUpdate=true
  const count=(R+1)*(K+1),geo=new T.BufferGeometry()
  const pos=new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
  const nor=new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
  const uv=new Float32Array(count*2),col=new Float32Array(count*3),index=[]
- const top=new T.Color(0x3a2329),mid=new T.Color(0x8a5a58),under=new T.Color(0xe6d2bf),c=new T.Color()
+ const top=new T.Color(0x23262a),mid=new T.Color(0x5d5450),under=new T.Color(0xf0e4d6),c=new T.Color()
  for(let j=0;j<=R;j++)for(let k=0;k<=K;k++){
   const i=j*(K+1)+k,a=k/K*TAU,face=cos(a)+.14*sin(j*1.3+k*TAU/K)
   uv[i*2]=k/K;uv[i*2+1]=j/R
@@ -344,7 +354,7 @@ function buildTentacle(T,chain,{rings:R,sides:K,suckers:M}){
 
  // One sucker: a raised pale rim round a dark cup, opening along +y.
  const cup=new T.LatheGeometry([[.8,-.5],[1.04,.1],[.86,.32],[.58,.16],[.3,.04],[0,-.04]].map(p=>new T.Vector2(...p)),11)
- const cp=cup.attributes.position,cc=new Float32Array(cp.count*3),rim=new T.Color(0xf2dfcc),hole=new T.Color(0x3a1518)
+ const cp=cup.attributes.position,cc=new Float32Array(cp.count*3),rim=new T.Color(0xe9dfc6),hole=new T.Color(0x251719)
  for(let i=0;i<cp.count;i++){
   c.copy(hole).lerp(rim,smooth(.35,.8,hypot(cp.getX(i),cp.getZ(i))))
   cc[i*3]=c.r;cc[i*3+1]=c.g;cc[i*3+2]=c.b
@@ -367,7 +377,7 @@ function buildTentacle(T,chain,{rings:R,sides:K,suckers:M}){
   for(let j=0;j<=R;j++){
    const f=j/R*n,i=min(n-1,floor(f)),t=f-i,o=j*13,s=j/R
    F[o]=spline(X,i,t);F[o+1]=spline(Y,i,t);F[o+2]=spline(Z,i,t)
-   F[o+12]=(rad[i]+(rad[i+1]-rad[i])*t)*(1+(.035+.05*swell)*sin(s*34-time*3.1)*(1-s*.6))
+   F[o+12]=(rad[i]+(rad[i+1]-rad[i])*t)*(1+(.035+.05*swell)*sin(s*34-time*3.1)*(1-s*.6))*(j===R?.04:j===R-1?.72:1)
   }
   // Carry one frame along the body so it never flips, then twist it slowly.
   let ux=chain.drive.nx,uy=0,uz=chain.drive.nz
@@ -440,15 +450,18 @@ function buildSurface(T){
    float n=noise(u*1.6+time*.35),fine=noise(u*7.-time*1.1),mid=noise(u*3.1+vec2(time*.8,-time*.5));
    // What lies below is bent by the water above it.
    vec2 bent=u+.2*vec2(sin(u.y*2.3+time*2.1+n*3.),sin(u.x*2.+time*1.7))+.35*(vec2(n,mid)-.5);
-   float pale=0.,core=0.,collar=0.;
+   float pale=0.,core=0.,collar=0.,halo=0.;
    for(int i=0;i<${points-1};i++){
     vec2 a=pts[i].xz,b=pts[i+1].xz-a;float l=max(dot(b,b),1e-4);
     vec2 q=bent-a;float t=clamp(dot(q,b)/l,0.,1.),y=mix(pts[i].y,pts[i+1].y,t),r=mix(pts[i].w,pts[i+1].w,t),d=length(q-b*t),deep=max(0.,-y);
-    float seen=(1.-smoothstep(.0,.5,y-r))*exp(-deep*.42);
-    pale=max(pale,seen*(1.-smoothstep(r*.45,r*1.35+.22+.3*deep,d)));
-    core=max(core,seen*(1.-smoothstep(0.,r*.75+.06,d)));
+    float seen=(1.-smoothstep(.0,.5,y-r))*exp(-deep*.3);
+    pale=max(pale,seen*(1.-smoothstep(r*.3,r*1.6+.6+.3*deep,d)));
+    core=max(core,seen*(1.-smoothstep(r*.25,r*1.3+.38,d)));
+    halo=max(halo,seen*(1.-smoothstep(r,r*1.7+1.5,d)));
     q=u-a;t=clamp(dot(q,b)/l,0.,1.);y=mix(pts[i].y,pts[i+1].y,t);r=mix(pts[i].w,pts[i+1].w,t);d=length(q-b*t);
-    collar=max(collar,(1.-smoothstep(r*.4,r*1.2+.75,abs(y-.1)))*(1.-smoothstep(.12,.5+.5*n,abs(d-r*1.05-.12)))*smoothstep(.0,.12,r));
+    // Only where it stands up out of the water, not where it lies along it.
+    float steep=abs(pts[i+1].y-pts[i].y);steep/=sqrt(l+steep*steep);
+    collar=max(collar,smoothstep(.12,.6,steep)*(1.-smoothstep(r*.4,r*1.2+.75,abs(y-.1)))*(1.-smoothstep(.12,.5+.5*n,abs(d-r*1.05-.12)))*smoothstep(.0,.12,r));
    }
    vec4 c=vec4(0.);
    // The rest of it: only ever a darkness, slowly turning over.
@@ -460,12 +473,14 @@ function buildSurface(T){
    nrm=normalize(nrm+.3*vec3(mid-.5,0.,fine-.5));
    vec3 v=normalize(cameraPosition-world);float fres=.05+.8*pow(1.-max(0.,dot(v,nrm)),4.);
    over(c,mix(vec3(.012,.036,.038),haze*.9,fres),smoothstep(.04,.4,rise)*.8);
-   over(c,mix(vec3(.17,.24,.21),vec3(.5,.5,.41),core),strength*pale*(.5+.34*core)*(.8+.2*sin(time*1.3+u.x*.6))*(1.-.35*fres));
+   // Dark round it, so that it is not mistaken for foam.
+   over(c,vec3(.006,.02,.022),strength*halo*.72);
+   over(c,mix(vec3(.09,.19,.16),vec3(.38,.45,.32),core),strength*pale*(.78+.3*core)*(.85+.15*sin(time*1.3+u.x*.6))*(1.-.2*fres));
    // Broken water: a collar where it stands through, a boil where it will.
    float foam=collar*(.35+.65*fine)*1.15;
    float br=length(u-burst.xy),ring=abs(br-(1.15+.3*sin(time*1.7)+.5*(n-.5)));
    foam+=burst.z*((1.-smoothstep(.0,.55,ring))*(.3+.7*fine)+.75*(1.-smoothstep(.2,1.2,br))*smoothstep(.45,.8,noise(u*5.+time*vec2(1.7,-2.3))));
-   foam+=smoothstep(.25,.85,rise)*smoothstep(.55,.85,fine*.6+mid*.4)*.6;
+   foam+=smoothstep(.45,.95,rise)*smoothstep(.7,.9,fine*.6+mid*.4)*.3;
    over(c,vec3(.42,.48,.46),foam*strength);
    float edge=1.-smoothstep(${(size*.4).toFixed(1)},${(size*.495).toFixed(1)},length(local));
    gl_FragColor=vec4(mix(c.rgb,haze,smoothstep(.16,1.57,distance(cameraPosition,world)*density)),c.a*edge);
@@ -509,8 +524,11 @@ function buildDrops(T){
  const dot=new T.BufferAttribute(new Float32Array(n*3),3).setUsage(T.DynamicDrawUsage)
  const p=new Float32Array(n*3),v=new Float32Array(n*3),life=new Float32Array(n),a=new T.BufferGeometry(),b=new T.BufferGeometry()
  a.setAttribute('position',seg);b.setAttribute('position',dot);seg.array.fill(-90);dot.array.fill(-90)
+ const round=new Uint8Array(16*16*4).fill(255)
+ for(let i=0;i<256;i++)round[i*4+3]=255*smooth(7.5,3,hypot(i%16-7.5,floor(i/16)-7.5))
+ const bead=new T.DataTexture(round,16,16);bead.magFilter=T.LinearFilter;bead.needsUpdate=true
  const lines=new T.LineSegments(a,new T.LineBasicMaterial({color:0xaebcba,transparent:true,opacity:.42,depthWrite:false}))
- const beads=new T.Points(b,new T.PointsMaterial({color:0xb9c6c3,size:.055,transparent:true,opacity:.6,depthWrite:false}))
+ const beads=new T.Points(b,new T.PointsMaterial({color:0xb9c6c3,size:.05,map:bead,transparent:true,opacity:.5,depthWrite:false}))
  lines.frustumCulled=beads.frustumCulled=false
  const group=new T.Group();group.add(lines,beads);group.visible=false
  let next=0,live=0
@@ -679,8 +697,8 @@ export function create(ctx){
  scene.add(wake,tide,surface,main.skin,main.shade,other.skin,other.shade,drops)
  for(const o of [main.skin,main.shade,other.skin,other.shade])o.visible=false
  // state is returned for debugging; nothing in the game reads it.
- const state={attention:0,shore:99,phase:'idle',at:0,reach:0,wet:false,safeAt:H.grace,birds:'fly',
-  kind:'',events:0,strikes:0,freed:0,held:0,chain:C,drive:D,force:null,second:false}
+ const state={attention:0,shore:99,phase:'idle',bluff:false,calmUntil:0,nearFor:0,grabs:0,at:0,reach:0,wet:false,safeAt:H.grace,birds:'fly',
+  kind:'',events:0,freed:0,held:0,chain:C,drive:D,force:null,second:false}
 
  // While it is only warning, the sea goes on noticing the player.
  const quietPhase=()=>state.phase==='idle'||state.phase==='nose'||state.phase==='probe'||state.phase==='draw'
@@ -739,6 +757,8 @@ export function create(ctx){
  // -- attention
  function attend(s){
   const dt=s.dt
+  if(s.elapsed<state.calmUntil){state.attention=0;return}
+  if(!s.top&&shore.d<N.band)state.nearFor+=dt
   if(s.top||shore.d>N.band){state.attention=max(0,state.attention-N.fall*dt);return}
   let g=N.gain
   if(!torch.visible)g*=N.dark
@@ -832,6 +852,7 @@ export function create(ctx){
  function kill(s){
   findShore()
   if(shore.d>H.limit||!lethal(s))return false
+  go('hold',H.hold) // should the game refuse the death, it simply lets go
   ctx.kill('The sea wanted me near it.');return true
  }
  function go(phase,time=0){state.phase=phase;at=0;span=time;struck=false;audio.cut()}
@@ -878,7 +899,7 @@ export function create(ctx){
  const feel=()=>{if(!hit)hit=state.phase==='sweep'?touching(.42,1.6):touching(.5,1.7)}
  function predict(t){lx=player.x+vx*t;lz=player.z+vz*t}
  function choose(){
-  if(state.force)return state.force
+  if(H.weights[state.force])return state.force
   const along=abs(vx*-sz+vz*sx),w={...H.weights}
   if(along>1.8)w.sweep*=1.5
   if(hypot(vx,vz)<.6)w.grab*=1.5
@@ -888,11 +909,7 @@ export function create(ctx){
   let r=Math.random()*(w.sweep+w.lash+w.grab)
   return (r-=w.sweep)<0?'sweep':(r-=w.lash)<0?'lash':'grab'
  }
- function sink(){shared()?.release?.('sea',now);state.attention=H.after;go('sink',H.sink)}
- function after(){ // a strike is spent: again, or enough
-  if(state.strikes<H.strikes&&shore.d<H.limit&&Math.random()<H.persist){side=-side||pick([-H.side,H.side]);go('stalk',pick(H.again))}
-  else sink()
- }
+ function sink(){shared()?.release?.('sea',now);state.attention=0;state.calmUntil=now+H.sink+H.calm;go('sink',H.sink)}
  let now=0
  function hunt(s){
   const dt=s.dt,t=s.elapsed;now=t
@@ -907,7 +924,8 @@ export function create(ctx){
    if(s.top||s.won)return
    if((a>=H.at||state.force)&&shore.d<H.band&&lethal(s)&&(shared()?.claim?shared().claim('sea',t):true)){
     if(!launch(9))return
-    state.events++;state.strikes=0;feinted=false;kind='';side=pick([-H.side,H.side]);lead=pick(H.lead);offshore=H.offshore;out=0
+    state.events++;feinted=false;state.bluff=!state.force&&state.nearFor<H.every;if(!state.bluff)state.nearFor=0
+    kind='';side=pick([-H.side,H.side]);lead=pick(H.lead);offshore=H.offshore;out=0
     go('come',pick(H.come));scatterBirds()
    }else if(a>=R.at&&shore.d<R.band&&probeWait<=0){
     if(!launch(8))return
@@ -926,14 +944,14 @@ export function create(ctx){
   hit=false
   let touch=null,wantBurst=0,wantCoil=0,wantCurl=.7*W3,wantPale=1
   mix.groan=mix.creak=mix.slither=mix.grip=mix.heart=mix.exhale=0
-  D.sunk=p==='sink'||p==='draw';D.slick=0;D.wave+=(.55-D.wave)*min(1,2*dt);D.rate=2;D.limp+=(0-D.limp)*min(1,5*dt)
+  D.ceil=p==='come'||p==='nose'?-.32:99;D.sunk=p==='sink'||p==='draw';D.slick=0;D.wave+=(.55-D.wave)*min(1,2*dt);D.rate=2;D.limp+=(0-D.limp)*min(1,5*dt)
 
   if(p==='nose'||p==='come'){
    // Under the water, coming in: only a paleness, and the surface lifting over it.
    const c=p==='come',near=2.2-1.4*u
-   berth(c?17-9*u:16-7*u,side*u,c?11:7,dt,-1.25)
-   aim(px(sd+near)-sz*(side*.25+W1),-.35-.35*(1-u),pz(sd+near)+sx*(side*.25+W1),5,1,.45,1)
-   D.wave=1.5;D.rate=3.2;wantCurl=.2*W3;wantBurst=smooth(.45,1,u)
+   berth(c?17-9*u:16-7*u,side*u*u,c?11:7,dt,-1.25)
+   aim(px(sd+near)-sz*(side*.2+W1),-.4-.4*(1-u),pz(sd+near)+sx*(side*.2+W1),5,1,.45,1)
+   D.wave=1.5;D.rate=3.2;wantCurl=0;wantBurst=smooth(.45,1,u)
    mix.groan=c?.35*u:.12*u;tension=.1*u
    if(at>=span){
     if(c){go('stalk',pick(H.stalk));ctx.say('Get away from the water.');splash(C.x[C.n],0,C.z[C.n],18,3)}
@@ -945,7 +963,7 @@ export function create(ctx){
    berth(9,side,3,dt,-1.6)
    let dx=trail.x[j]-px(sd),dz=trail.z[j]-pz(sd),l=hypot(dx,dz)||1
    const near=hypot(C.x[C.n]-player.x,C.z[C.n]-player.z)
-   const far=min(l,R.reach)*smooth(0,.6,u)
+   const far=min(l,R.reach,max(.6,sd-R.keep))*smooth(0,.6,u) // never further up the beach than they are
    let x=px(sd)+dx/l*far-sz*.85*W1*1.4,z=pz(sd)+dz/l*far+sx*.85*W1*1.4
    const gx=x-player.x,gz=z-player.z,g=hypot(gx,gz)||1
    if(g<R.keep){x=player.x+gx/g*R.keep;z=player.z+gz/g*R.keep}
@@ -973,7 +991,8 @@ export function create(ctx){
    out=shore.d>H.limit-.5||hidden?out+dt:max(0,out-dt)
    if(out>H.patience)sink()
    else if(at>=span&&!hidden&&shore.d<H.limit-.5){
-    if(!feinted&&Math.random()<H.feint){
+    if(state.bluff&&Math.random()>H.bluffSlap)sink()
+    else if(state.bluff||!feinted&&Math.random()<H.feint){
      feinted=true;const beside=pick(H.feintBeside),w=-sign(vx*-sz+vz*sx||W1||1)
      lx=player.x-sz*w*beside+sx*.8;lz=player.z+sx*w*beside+sz*.8;kind='feint';go('rear',H.rear*.75)
     }else ready()
@@ -988,7 +1007,7 @@ export function create(ctx){
    }else if(kind==='grab')aim(px(sd-.5)-sz*W1,1.1+1.2*sin(u*PI),pz(sd-.5)+sx*W1,8,1.6,.2,.45)
    else aim(px(sd+1.5)+(lx-px(sd))*-.15,9.4,pz(sd+1.5)+(lz-pz(sd))*-.15,9,1.9,.16,0)
    if(at>=span){
-    if(kind==='feint')go('feint',.5);else{go(kind==='grab'?'reach':kind,kind==='sweep'?TUNE.sweep.time:kind==='grab'?G.reach:.5);state.strikes++}
+    if(kind==='feint')go('feint',.5);else{go(kind==='grab'?'reach':kind,kind==='sweep'?TUNE.sweep.time:kind==='grab'?G.reach:.5)}
     kind==='grab'||kind==='sweep'?audio.whoosh(.8):audio.crack(kind==='feint'?.7:1)
    }
   }else if(p==='lash'||p==='feint'){
@@ -1013,13 +1032,14 @@ export function create(ctx){
    D.limp=.95*(1-smooth(.35,1,u));D.power=1;aim(C.x[C.n],C.low[C.n]+.2,C.z[C.n],3,.9,.3,.5);D.wave=.3
    wantCurl=1.2*smooth(.4,1,u);mix.slither=.5*smooth(.3,1,u);tension=.2;mix.groan=.3*u
    berth(offshore,side*.2,1,dt,-H.depth)
-   if(at>=span)after()
+   if(at>=span)sink()
   }else if(p==='rest'){
    // It missed, it seems. The root is already somewhere else.
    const k=smooth(.2,1,u);D.limp=.9*(1-smooth(0,.3,u))
    berth(offshore,side,9,dt,-H.depth);mix.slither=.7*(1-k)+.15;mix.groan=.5*k;tension=.3+.5*k
    aim(px(sd-1)-sz*W1,.6+3.6*k,pz(sd-1)+sx*W1,5,1.1,.3,.35*(1-k));wantCurl=1.1*(1-k)-.5*k
-   if(at>=span-H.rear){inHide()?go('stalk',1):ready()}
+   if(state.bluff){if(at>=span)sink()}
+   else if(at>=span-H.rear){inHide()?go('stalk',1):ready()}
   }else if(p==='sweep'){
    // Low and flat along the beach, the tip trailing behind the elbow.
    const e=smooth(-.12,1,at/TUNE.sweep.time),a=from*TUNE.sweep.arc*(2*e-1.05),l=offshore+TUNE.sweep.inland-.6,c=cos(a),q=sin(a)
@@ -1040,12 +1060,12 @@ export function create(ctx){
    let near=9;for(let i=C.n-7;i<=C.n;i++)near=min(near,hypot(C.x[i]-player.x,C.z[i]-player.z))
    findShore()
    if(!hidden&&near<G.catch&&hypot(handX-player.x,handZ-player.z)<G.catch&&shore.d<=H.limit){
-    go('grab',G.longest);state.freed=0;D.turn=from;coilX=player.x;coilZ=player.z
+    go('grab',G.longest);state.freed=0;lesson=state.grabs++?G:G.first;D.turn=from;coilX=player.x;coilZ=player.z
     ctx.say('It has me. Sprint inland.');audio.impact(.35);rouse()
    }else if(at>=span||shore.d>H.limit+1)go('hold',H.hold*.6)
   }else if(p==='grab'){
    if(hold(s))return
-   wantCoil=1;D.slick=1;tension=.5+.5*u;mix.grip=1-.5*slack;mix.heart=.55+.45*clamp(at/G.time);mix.creak=.25;mix.groan=.35
+   wantCoil=1;D.slick=1;tension=.5+.5*u;mix.grip=1-.5*slack;mix.heart=.55+.45*clamp(at/lesson.time);mix.creak=.25;mix.groan=.35
   }else if(p==='sink'){
    const k=smooth(0,1,u)
    berth(offshore+9*k,side,4.5,dt,-H.depth-1.2*k)
@@ -1064,13 +1084,13 @@ export function create(ctx){
    struck=true
    if(!(p==='sweep'?covered():inHide())){audio.impact(1);if(kill(s))return}
   }
-  pale+=(wantPale-pale)*(1-exp(-(wantPale?1.5:3)*dt));burst+=(wantBurst-burst)*(1-exp(-4*dt))
+  pale+=(wantPale-pale)*(1-exp(-3*dt));burst+=(wantBurst-burst)*(1-exp(-4*dt))
   shedWater(dt)
   main.skin.userData.draw(t,dt,tension,wetness);main.shade.userData.draw()
   main.skin.visible=main.shade.visible=true
   paint(s)
  }
- let handX=0,handZ=0
+ let handX=0,handZ=0,lesson=G
  // The hand may not be led past the line it is allowed to cross.
  const lx0=x=>shore.d>H.limit?handX:x,lz0=z=>shore.d>H.limit?handZ:z
  function ready(){
@@ -1094,13 +1114,14 @@ export function create(ctx){
   // Sprinting is Shift, or simply that speed: some ground is slower than it looks.
   const sprint=speed>.6&&inland>speed*.5&&(shift||speed>G.sprint)
   if(sprint)state.freed+=dt
-  slack+=((sprint?.45:0)+.55*clamp(state.freed/G.escape)-slack)*(1-exp(-7*dt))
+  // It gives at once when they do the right thing, and a little when they nearly do.
+  slack+=((sprint?.55:inland>.6?.25:0)+.45*clamp(state.freed/lesson.escape)-slack)*(1-exp(-11*dt))
   const taut=smooth(0,G.settle,at)
   // Give back most of the step they took, then pull.
   const keep=1-(1-(sprint?G.run:G.walk))*taut
   player.x=lastX+ownX*keep;player.z=lastZ+ownZ*keep
   findShore()
-  const left=max(.35,G.time+G.settle-at)
+  const left=max(.35,lesson.time+G.settle-at)
   let v=clamp(shore.d/left,G.slowest,G.fastest)*smooth(G.settle*.5,G.settle+.5,at)*(sprint?.3:1)
   for(let i=0;i<7&&v>0;i++){
    const a=(i+1>>1)*(i%2?1:-1)*.45,c=cos(a),q=sin(a),nx=shore.nx*c-shore.nz*q,nz=shore.nz*c+shore.nx*q
@@ -1111,10 +1132,10 @@ export function create(ctx){
   // Two turns when tight, barely one when it is losing them.
   D.cx=player.x;D.cz=player.z;D.cy=player.y-.25*slack;D.cr=G.tight+(G.loose-G.tight)*slack
   const l=hypot(D.rx-player.x,D.rz-player.z)||1
-  aim(player.x+(D.rx-player.x)/l*D.cr,player.y+.5,player.z+(D.rz-player.z)/l*D.cr,30,1.6,.05,.25);D.wave=.2
-  berth(max(3.2,10-shore.d*.6),0,3,dt,-H.depth)
+  aim(player.x+(D.rx-player.x)/l*D.cr,player.y+.5,player.z+(D.rz-player.z)/l*D.cr,30,1.6,.05,.85);D.wave=.2
+  berth(clamp(12.5-shore.d,4.5,10.5),0,4,dt,-1.5) // drawn tight, low, straight out to sea
   if(ground(player.x,player.z)<S.level||shore.d<.05){if(kill(s)){shared()?.release?.('sea',now);return true}}
-  if(state.freed>=G.escape||shore.d>H.limit||at>=G.longest){ctx.say('Loose. Keep going.');audio.crack(.5);sink()}
+  if(state.freed>=lesson.escape||shore.d>H.limit||at>=G.longest){ctx.say('Loose. Keep going.');audio.crack(.5);sink()}
   return false
  }
  function shedWater(dt){
@@ -1254,7 +1275,7 @@ export function create(ctx){
 
  function reset(s){
   shared()?.release?.('sea',s.elapsed)
-  state.attention=0;state.reach=0;state.wet=false;state.phase='idle';state.safeAt=s.elapsed+H.grace;state.events=0
+  state.attention=0;state.reach=0;state.wet=false;state.phase='idle';state.safeAt=s.elapsed+H.grace;state.events=state.nearFor=state.calmUntil=0
   w.vis=w.move=0;w.placed=false;wake.visible=tide.visible=other.skin.visible=other.shade.visible=drops.visible=false;hide()
   shoreWait=tideWait=0;sd=99;otherAge=-1;state.second=false;coil=slack=0;probeWait=2
   lastX=player.x;lastZ=player.z;vx=vz=0;trail.x.fill(player.x);trail.z.fill(player.z)

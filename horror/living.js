@@ -1,10 +1,12 @@
 // The island is alive. Five systems, each with one rule you can learn.
 //   1. THE LIGHTHOUSE  grows, but only while you are not looking at it.
 //   2. TREES           lean over anyone who turns their back. Look, and they hold still.
-//   3. PITS            come up somewhere else. One a take does not: its walls return no footsteps.
+//   3. PITS            come up somewhere else. Two are always there; the rest open and close behind your back.
+//                      Now and then one has no bottom: its walls return no footsteps, and it draws the air down.
 //   4. POCKETS         a few metres where one law of physics is different. The rain shows it first.
 //   5. SHIFTING GROUND  patches of the outer island that turn to a river of sand and close a route.
-// Only a tree or the deep pit can kill, never before ctx.shared.safeUntil.
+// Only a tree or a bottomless pit can kill, never before ctx.shared.safeUntil, and rarely (TUNE.mercy):
+// the first time in a take either one only drops you somewhere else with your light out.
 // On the #burn level this module does nothing at all.
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import * as sites from './places.js'
@@ -15,11 +17,16 @@ const {sin,cos,hypot,atan,atan2,tan,asin,acos,PI,max,min,abs,floor,random,sqrt}=
 export const TUNE={
  look:.15,                     // how often anything asks "is it being watched?"
  shadow:1.5,                   // least time between refreshes of the baked sun shadow
+ mercy:{every:240,dark:8},     // least time between two attempts on your life; how long the torch stays out after a near one
  tower:{near:4.5,fewest:5,rate:.005,per:10,cap:.6,keep:.15,fixed:3.5,gallery:14,wide:6.5},
  trees:{count:12,byRoute:9,spacing:8,offRoute:1.7,route:10,
-  near:7,far:9,patience:[4.5,8],step:4,every:1,max:36,turn:35,bend:1.7, // step, max, turn in degrees
-  reach:2.2,warn:3.2,movers:2,moveAt:[50,170],moveFrom:30,moveBy:[3,7]},
- pits:{count:6,r:[.85,1.45],trip:.8,hop:.35,gap:14,reachX:40,reachZ:48,line:2.2,spawn:6,relay:6,door:6,
+  near:7,far:9,patience:[7,12],step:4,every:1.2,max:36,turn:35,bend:1.7, // step, max, turn in degrees
+  reach:2.2,warn:5,movers:2,moveAt:[50,170],moveFrom:30,moveBy:[3,7]},
+ pits:{fixed:2,r:[.85,1.45],trip:.8,hop:.35,gap:14,reachX:50,reachZ:54,
+  // roaming pits: how many, when the first opens, how long one lives, how long until the next, and what counts as unseen
+  roam:3,first:[6,45],life:[60,180],rest:[20,75],unseen:20,from:9,sight:55,apart:10,
+  deepOdds:.3,tell:4.5,draught:.13,                                     // tell: seconds beside a bottomless one before it can kill
+  line:2.2,spawn:6,relay:6,door:6,
   fall:.6,dark:.3,deep:.95,rise:.7,toss:3,drop:-9,hear:9,echo:1.2,
   bowl:{x:36,z:44,r:1.55,within:9,hear:13,eyes:2.5,nerve:1.1}},         // the one in the crater: larger, and occupied
  pockets:{light:{g:3.6,fall:1.8,leap:4.25},slide:.28,sea:.3,drift:[2,4.5],drops:170,pebbles:7,see:16,
@@ -39,6 +46,11 @@ const smooth=(a,b,v)=>{const t=clamp((v-a)/(b-a));return t*t*(3-2*t)}
 const ease=(k,dt)=>1-Math.exp(-k*dt)
 const lcg=seed=>()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
 
+// Drop the player into the network from anywhere: fall(ctx,x,z,'Rope / it was not tied to anything').
+// They sink at (x,z) and come out beside some other open pit. Never lethal. False if it cannot happen now.
+const nets=new WeakMap()
+export function fall(ctx,fromX,fromZ,note){return nets.get(ctx)?.(fromX,fromZ,note)??false}
+
 export function create(ctx){
  if(ctx.burnMode)return {update(){}}
  const {T,scene,cam,ground,player,torch,blockers,relays,door,tower}=ctx
@@ -47,6 +59,16 @@ export function create(ctx){
  const between=([a,b],r=random)=>a+(b-a)*r()
  const walk=ctx.speeds?.walk??1.88
  let armed=false                                        // this frame may hurt the player
+ // An attempt on the player's life needs a near miss earlier in the take, and a long quiet since the last one.
+ const mercy={now:0,last:-1e9,met:false,until:0,lit:false,
+  may(){return armed&&this.met&&this.now-this.last>=TUNE.mercy.every},
+  spend(){this.last=this.now},
+  miss(){this.met=true;this.last=this.now;this.until=this.now+TUNE.mercy.dark},   // spared, and the light goes out for a while
+  relight(){if(this.lit)torch.visible=true;this.lit=false;this.until=0},
+  frame(live){
+   if(!live||this.now>=this.until)return this.relight()
+   if(torch.visible){torch.visible=false;this.lit=true}
+  }}
 
  // ---------- Borrow the island's own materials so nothing looks pasted on ----------
  const phongs=scene.children.filter(o=>o.isMesh&&o.material?.isMeshPhongMaterial)
@@ -429,12 +451,18 @@ export function create(ctx){
        }
       }
      }
-     // Fully over you, in reach, unwatched: three seconds of wood complaining, then it has you.
+     // Fully over you, in reach, unwatched: five seconds of wood complaining, then it has you.
      const over=t.lean>=full-.001&&d<C.reach&&(dx*t.ux+dz*t.uz)/d>.5
      if(over&&!seen&&armed){
       if(!t.hang&&abs(s.elapsed-said)>4){said=s.elapsed;ctx.say('Something is over me.')}
+      if(!t.hang&&(t.lethal=mercy.may()))mercy.spend()       // decided when the warning starts; stepping out uses it up
       t.hang+=dt
-      if(t.hang>=C.warn){t.hang=0;ctx.kill('I stood under it with my back turned.');return}
+      if(t.hang>=C.warn){
+       t.hang=t.near=0
+       if(t.lethal)ctx.kill('I stood under it with my back turned.')
+       else if(pits.swallow(player.x,player.z,'Tree / it put me in the ground'))mercy.miss() // Moves the player: into the pits.
+       return
+      }
      }else t.hang=0
      if(t.lean>.3*full&&d<4){
       const k=t.hang/C.warn
@@ -454,24 +482,11 @@ export function create(ctx){
   const C=TUNE.pits,list=[],N=48,open=[]
   const fits=(x,z,r)=>room(x,z,r+.8,.95)&&path(x,z)>r+C.line&&hypot(x-spawn.x,z-spawn.z)>C.spawn+r&&
    hypot(x-door.x,z-door.z)>C.door+r&&hypot(x-tower.x,z-tower.z)>12&&relays.every(q=>hypot(x-q.x,z-q.z)>C.relay+r)
-  for(let i=0;i<4000&&open.length<260;i++){
+  for(let i=0;i<9000&&open.length<420;i++){
    const x=(rnd()*2-1)*C.reachX,z=(rnd()*2-1)*C.reachZ,r=between(C.r,rnd)
    if(fits(x,z,r))open.push([x,z,r])
   }
-  // Spread them out, but keep each near somewhere people walk.
-  while(list.length<C.count){
-   let best=null,most=0
-   for(const [x,z,r] of open){
-    const gap=min(26,...list.map(p=>hypot(x-p.x,z-p.z))),v=gap-.75*max(0,toRoute(x,z)-5)+14*r+20
-    if(gap>=C.gap&&v>most){most=v;best={x,z,r}}
-   }
-   if(!best)break
-   list.push(best)
-  }
-  // The modules created after this one look for clear ground in ctx.blockers. Hold the mouths there
-  // until the first frame, so nobody stands a prop over a hole; after that a pit blocks nothing.
-  const holds=list.map(p=>[p.x,p.z,p.r+1])
-  // The crater gets its own: the largest, on the floor of the Bowl, where the floor is flattest.
+  // Two are landmarks. The crater gets one: the largest, on the floor of the Bowl, where the floor is flattest.
   {
    const B=C.bowl,wide=(x,z)=>{let lo=99,hi=-99;for(let i=0;i<12;i++){const y=land(x+B.r*1.3*cos(i*PI/6),z+B.r*1.3*sin(i*PI/6));lo=min(lo,y);hi=max(hi,y)}return lo>.3?hi-lo:9}
    const stone=(x,z)=>{for(let a=-B.r;a<=B.r;a+=.5)for(let b=-B.r;b<=B.r;b+=.5)if(stony.has(cell(x+a,z+b)))return true;return false}
@@ -484,42 +499,55 @@ export function create(ctx){
    }
    if(best)list.push(best)
   }
-  for(const p of list){
+  while(list.length<C.fixed){                            // the other: wide, and near somewhere people walk
+   let best=null,most=0
+   for(const [x,z,r] of open){
+    const gap=min(26,...list.map(p=>hypot(x-p.x,z-p.z))),v=gap-.75*max(0,toRoute(x,z)-5)+14*r+20
+    if(gap>=C.gap&&v>most){most=v;best={x,z,r}}
+   }
+   if(!best)break
+   list.push(best)
+  }
+  // The modules created after this one look for clear ground in ctx.blockers. Hold the mouths there
+  // until the first frame, so nobody stands a prop over a hole; after that a pit blocks nothing.
+  const holds=list.map(p=>[p.x,p.z,p.r+1])
+  function settle(p){
    p.y=land(p.x,p.z);p.R=p.r*1.11
    const k=p.R;p.tilt=[(land(p.x+k,p.z)-land(p.x-k,p.z))/2/k,(land(p.x,p.z+k)-land(p.x,p.z-k))/2/k]  // slope the mouth lies on
-  }
-  const bowl=list.find(p=>p.bowl)
-  // Where each one lets you out: beside its mouth, on dry open ground.
-  for(const p of list){
+   // Where it lets you out: beside its mouth, on dry open ground.
    p.out=[p.x+p.r+.75,p.z]
    for(let i=0;i<24;i++){
     const a=i*2.4,d=p.r+.75+.02*i,x=p.x+d*cos(a),z=p.z+d*sin(a)
     if(land(x,z)>.5&&!solid(x,z,.4)&&floorAt(x,z)<land(x,z)+.05){p.out=[x,z];break}
    }
   }
+  list.forEach(settle)
+  const bowl=list.find(p=>p.bowl)
   blockers.push(...holds)
-  // Clear the island's own pebbles and grass from the openings.
-  if(rockMesh){
-   const a=rockMesh.geometry.attributes.position;let hit=false
-   for(let i=0;i<a.count;i++)for(const p of list){
-    const x=a.array[3*i]-p.x,z=a.array[3*i+2]-p.z
-    if(x*x+z*z<(p.r+.35)**2){a.array[3*i+1]-=6;hit=true}
+  // Clear pebbles and grass (whichever module planted them) from the openings. `undo` gets what puts them back.
+  const weeded=new Set()
+  function pebbles(ps,undo){
+   if(!rockMesh)return
+   const a=rockMesh.geometry.attributes.position,b=a.array;let hit=false
+   for(let i=0;i<b.length;i+=3)for(const p of ps){
+    const x=b[i]-p.x,z=b[i+2]-p.z
+    if(x*x+z*z<(p.r+.35)**2){undo?.push([a,i+1,[b[i+1]]]);b[i+1]-=6;hit=true}
    }
    if(hit)a.needsUpdate=true
   }
-  // The same for anything instanced (grass, ferns, weed, litter), whichever module planted it: once now, once on the first frame.
-  const weeded=new Set()
-  function weed(){
-   scene.traverse(g=>{
-    if(!g.isInstancedMesh||g.material.transparent||weeded.has(g)||g.parent!==scene)return    // transparent: fog banks, decals
-    weeded.add(g);const a=g.instanceMatrix.array;let hit=false
-    for(let i=0;i<g.count*16;i+=16)for(const p of list){
-     if(hypot(a[i+12]-p.x,a[i+14]-p.z)<p.r+.45&&abs(a[i+13]-land(a[i+12],a[i+14]))<.6){a.fill(0,i,i+11);hit=true}
+  function weed(ps,undo){
+   for(const g of scene.children){
+    if(!g.isInstancedMesh||g.material.transparent||!undo&&weeded.has(g))continue    // transparent: fog banks, decals
+    if(!undo)weeded.add(g)
+    const a=g.instanceMatrix.array;let hit=false
+    for(let i=0;i<g.count*16;i+=16)for(const p of ps){
+     const x=a[i+12]-p.x,z=a[i+14]-p.z,q=p.r+.45
+     if(x*x+z*z<q*q&&abs(a[i+13]-land(a[i+12],a[i+14]))<.6){undo?.push([g.instanceMatrix,i,Array.from(a.subarray(i,i+11))]);a.fill(0,i,i+11);hit=true}
     }
     if(hit)g.instanceMatrix.needsUpdate=true
-   })
+   }
   }
-  weed()
+  pebbles(list);weed(list)
   // The mouth.
   const blank=()=>{const t=new T.DataTexture(new Uint8Array([140,128,112,255]),1,1);t.needsUpdate=true;return t}
   const L={uTorch:{value:V()},uAim:{value:V(0,0,-1)},uBeam:{value:new T.Color()},uCone:{value:new T.Vector4()},
@@ -568,7 +596,7 @@ export function create(ctx){
     lit+=uSunC*max(0.,dot(n,uSun))*(1.-smoothstep(pit.z*.8,pit.z,length(up)));
     vec3 l=uTorch-q;float far=length(l);l/=far;
     float fall=pow(max(far,.3),-uCone.w)*pow(clamp(1.-pow(far/uCone.z,4.),0.,1.),2.)*smoothstep(uCone.x,uCone.y,dot(-l,uAim));
-    vec3 beam=uBeam*fall*(.06+.94*exp(-deep*deep*1.1-deep*.35));            // darker with depth than it should be: that is what reads as a hole
+    vec3 beam=uBeam*fall*(.06+.94*exp(-deep*deep*1.5-deep*1.5));            // darker with depth than it should be: that is what reads as a hole
     lit+=beam*max(0.,dot(n,l));
     float wet=smoothstep(.6,1.6,deep)*(.4+.6*n3(q*vec3(5.,.8,5.)));
     float shine=pow(max(0.,dot(n,normalize(l-d))),46.);
@@ -601,15 +629,14 @@ export function create(ctx){
   }
   const edge=(p,a)=>p.r*(1+.05*sin(3*a+p.x)+.035*sin(7*a+p.z)+.02*sin(13*a+p.r*9))
   const lips=[[0,.032,.10],[.05,.07,.26],[.14,.125,.5],[.28,.12,.66],[.5,.055,.78],[.8,.012,.9],[1.15,-.04,1]] // out, up, light
-  const mouths=[],rims=[],stones=[]
-  for(const p of list){
-   mouths.push(patch(p,[0,.3,.6,.85,1].map(k=>[()=>max(.001,k*p.R),()=>.03]),()=>[1,1,1],[p.x,p.z,p.R,p.y+.03]))
-   const m=mouths[mouths.length-1],n=m.attributes.position.count,tl=new Float32Array(n*2)
+  function dig(p,rnd){                                   // [mouth, rim, stones]
+   const stones=[],m=patch(p,[0,.3,.6,.85,1].map(k=>[()=>max(.001,k*p.R),()=>.03]),()=>[1,1,1],[p.x,p.z,p.R,p.y+.03])
+   const n=m.attributes.position.count,tl=new Float32Array(n*2)
    for(let i=0;i<n;i++)tl.set(p.tilt,2*i)
    m.setAttribute('aTilt',new T.BufferAttribute(tl,2))
    const lump=a=>.65+.35*sin(4*a+p.z)+.25*sin(9*a+p.x)
-   rims.push(patch(p,lips.map(([d,h])=>[a=>edge(p,a)+d*(1+.25*sin(5*a+p.r*7)),a=>h>.04?.035+(h-.03)*lump(a):h]),
-    (j,a,x,z)=>{const k=lips[j][2]*(.94+.16*sin(17*a+j*3));return tint3(x,z).map(v=>v*k)}))
+   const rim=patch(p,lips.map(([d,h])=>[a=>edge(p,a)+d*(1+.25*sin(5*a+p.r*7)),a=>h>.04?.035+(h-.03)*lump(a):h]),
+    (j,a,x,z)=>{const k=lips[j][2]*(.94+.16*sin(17*a+j*3));return tint3(x,z).map(v=>v*k)})
    for(let i=0,n=9+floor(p.r*5);i<n;i++){                // stones turned out of the hole
     const r=.045+rnd()**2.2*.2,a=rnd()*TAU,d=edge(p,a)+.02+r*.55+rnd()**2*.9,x=p.x+d*cos(a),z=p.z+d*sin(a)
     const g=new T.IcosahedronGeometry(r,2),v=g.attributes.position
@@ -622,15 +649,70 @@ export function create(ctx){
     for(let k=0;k<v.count;k++){q.fromBufferAttribute(v,k).normalize();f.fromBufferAttribute(nm,k).lerp(q,.35).normalize();nm.setXYZ(k,f.x,f.y,f.z)}
     g.rotateX((rnd()-.5)*.8).rotateY(rnd()*6).translate(x,ground(x,z)+.03+r*.2,z);stones.push(g)
    }
+   return [m,rim,mergeGeometries(stones)]
   }
-  const add=(g,m)=>{if(!g.length)return null;const o=new T.Mesh(mergeGeometries(g),m);o.receiveShadow=true;scene.add(o);return o}
-  const mouth=add(mouths,shaftMat({polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}))
-  add(rims,sand);const loose=add(stones,rock);if(loose)loose.castShadow=true
+  const mats=[shaftMat({polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),sand,rock]
+  if(list.length){
+   const dug=list.map(p=>dig(p,rnd))
+   mats.forEach((m,i)=>{const o=new T.Mesh(mergeGeometries(dug.map(d=>d[i])),m);o.receiveShadow=true;o.castShadow=i===2;scene.add(o)})
+  }
+  // ----- The ones that come and go. Each opens and closes only while nobody is looking.
+  const slots=Array.from({length:C.roam},(_,i)=>({i,pit:null,at:1e9,spot:null,hid:0,undo:[],meshes:null}))
+  const ball=V()
+  function crowded(x,z,r){                               // props that never registered a blocker
+   for(const o of scene.children){
+    if(!o.visible||o.isInstancedMesh||o.isLight||o.isCamera)continue
+    let R=0
+    if(o.geometry){const b=o.geometry.boundingSphere||(o.geometry.computeBoundingSphere(),o.geometry.boundingSphere);if(!b)continue;ball.copy(b.center).applyMatrix4(o.matrixWorld);R=b.radius*max(o.scale.x,o.scale.z)}
+    else if(o.children.length&&(o.position.x||o.position.z)){ball.copy(o.position);R=1}
+    else continue
+    if(R<6&&ball.y<land(x,z)+6&&hypot(ball.x-x,ball.z-z)<r+R*.8)return true
+   }
+   return false
+  }
+  function clear(x,z,r){
+   if(solid(x,z,r+1.2)||hypot(x-player.x,z-player.z)<C.from+r||list.some(p=>hypot(x-p.x,z-p.z)<C.apart))return false
+   if(shifting.list.some(p=>hypot(x-p.x,z-p.z)<p.r+r+1.5)||(ctx.shared?.hides||[]).some(h=>hypot(x-h.x,z-h.z)<h.r+r+1))return false
+   for(let i=0;i<14;i++){const u=x+(r+1.1)*cos(i*TAU/14),v=z+(r+1.1)*sin(i*TAU/14);if(land(u,v)<.5||solid(u,v,.3))return false} // always a way round: it can close no route
+   return !crowded(x,z,r)
+  }
+  const inView=(x,z,r)=>hypot(x-player.x,z-player.z)<C.sight&&(sees(x,land(x,z)+.2,z,r+1)||hypot(x-player.x,z-player.z)<r+3)
+  const plot=i=>forest.trees.length+C.fixed+i            // its row in the shade mesh
+  function openUp(q,s){
+   const [x,z,r]=q.spot,p={x,z,r,roam:true,deep:!list.some(p=>p.deep)&&random()<C.deepOdds,near:0,told:false}
+   settle(p);pebbles([p],q.undo);weed([p],q.undo)
+   const g=dig(p,random)
+   if(!q.meshes)q.meshes=mats.map(m=>{const o=new T.Mesh(g[0],m);o.receiveShadow=true;scene.add(o);return o})
+   q.meshes.forEach((o,i)=>{o.geometry=g[i];o.visible=true})
+   list.push(p);q.pit=p;q.spot=null;q.at=s.elapsed+between(C.life);dim(plot(q.i),x,z,r+1.5,.5)
+  }
+  function close(q){
+   if(!q.pit)return
+   list.splice(list.indexOf(q.pit),1);q.pit=null
+   q.meshes.forEach(o=>{o.visible=false;o.geometry.dispose()})
+   for(const [a,i,v] of q.undo){a.array.set(v,i);a.needsUpdate=true}
+   q.undo.length=0;dim(plot(q.i),0,0,1,0)
+  }
+  function roam(s,dt){
+   for(const q of slots){
+    if(q.pit){
+     if(s.elapsed>q.at&&!mode&&!inView(q.pit.x,q.pit.z,q.pit.r)){close(q);q.at=s.elapsed+between(C.rest)}
+     continue
+    }
+    if(s.elapsed<q.at-C.unseen||!open.length)continue
+    // Choose a place, and wait until it has gone unseen for long enough. If it is seen, choose again.
+    if(!q.spot){const o=open[floor(random()*open.length)];if(inView(...o)||!clear(...o))continue;q.spot=o;q.hid=0}
+    if(inView(...q.spot)){q.spot=null;continue}
+    if((q.hid+=dt)<C.unseen||s.elapsed<q.at)continue
+    if(clear(...q.spot)){openUp(q,s);break}               // one a tick
+    q.spot=null
+   }
+  }
   // Seen only from inside, on the way down.
   const throat=new T.Mesh(new T.CylinderGeometry(1,1,1,32,1,true),shaftMat({side:T.BackSide,depthTest:false,depthWrite:false}))
   throat.visible=false;throat.frustumCulled=false;throat.renderOrder=2;scene.add(throat)
 
-  let deep=-1,to=[],mode='',t=0,here=null,fade=0,walked=0,px=player.x,pz=player.z,heard=-1,stare=0,eyes=0,lung=0,due=0
+  let live=false,mode='',t=0,here=null,fade=0,walked=0,px=player.x,pz=player.z,heard=-1,stare=0,eyes=0,lung=0,due=0,draught=0
   const calm=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
   // The camera falls by hanging it from a node that sinks. The player's own height is the walker's business.
   const well=new T.Group();scene.add(well)
@@ -654,7 +736,6 @@ export function create(ctx){
    L.uEyeB.value.set(bowl.x+ax*far+az*.075,bowl.y-sunk+.012,bowl.z+az*far-ax*.075)
   }
   function light(){
-   if(!mouth)return
    torch.getWorldPosition(L.uTorch.value);torch.target.getWorldPosition(L.uAim.value);L.uAim.value.sub(L.uTorch.value).normalize()
    L.uBeam.value.copy(torch.color).multiplyScalar(torch.visible?torch.intensity:0)
    L.uCone.value.set(cos(torch.angle),cos(torch.angle*(1-torch.penumbra)),torch.distance||99,torch.decay)
@@ -662,22 +743,30 @@ export function create(ctx){
    if(suns[0]){L.uSun.value.copy(suns[0].position).normalize();L.uSunC.value.copy(suns[0].color).multiplyScalar(suns[0].intensity)}
    if(scene.fog){L.uHaze.value=scene.fog.color;L.uFog.value=scene.fog.density||0}
   }
-  return {list,get deep(){return deep},get to(){return to},get mode(){return mode},get fade(){return fade},get heard(){return heard},
-   release(){weed();for(const h of holds.splice(0)){const i=blockers.indexOf(h);if(i>=0)blockers.splice(i,1)}},
+  // Where a pit leads: somewhere else, and the same place for as long as both stay open.
+  function exit(p){
+   if(p&&list.includes(p.to))return p.to
+   const x=p?p.x:player.x,z=p?p.z:player.z,l=list.filter(q=>q!==p&&!q.deep),far=l.filter(q=>hypot(q.x-x,q.z-z)>8),m=far.length?far:l
+   const q=m[floor(random()*m.length)]||null;if(p)p.to=q;return q
+  }
+  function begin(x,z,R,p,kill,note){
+   mode='fall';t=0;const y=land(x,z)
+   here={x,z,p,kill,note}
+   throat.material.uniforms.uSolo.value.set(x,z,R,y);throat.position.set(x,y-9,z);throat.scale.set(R*.98,18,R*.98)
+   ctx.lift(C.drop);return true
+  }
+  const swallow=(x,z,note)=>live&&!mode&&list.some(p=>!p.deep)&&begin(x,z,1.2,null,false,note)
+  nets.set(ctx,swallow)
+  return {list,slots,open,swallow,roam,exit,get mode(){return mode},get fade(){return fade},get heard(){return heard},
+   release(){weed(list);for(const h of holds.splice(0)){const i=blockers.indexOf(h);if(i>=0)blockers.splice(i,1)}},
    near(x,z){let d=99;for(const p of list)d=min(d,hypot(x-p.x,z-p.z)-p.r);return d},
-   // Fixed for the take: one has no bottom, the rest form a single ring of one-way tunnels.
-   reset(){
-    const plain=list.filter(p=>!p.bowl);sink(0)               // the occupied one always lets you out
-    deep=plain.length>2?list.indexOf(plain[floor(random()*plain.length)]):-1
-    const ring=list.map((_,i)=>i).filter(i=>i!==deep)
-    for(let i=ring.length-1;i>0;i--){const j=floor(random()*(i+1));[ring[i],ring[j]]=[ring[j],ring[i]]}
-    to=[];ring.forEach((p,i)=>to[p]=ring[(i+1)%ring.length])
-    if(deep>=0)to[deep]=ring[0]                          // used only before anything may kill
-    mode='';throat.visible=false;rush(0);walked=0;px=player.x;pz=player.z
+   reset(s){                                             // a new take: the landmarks stay, the rest are somewhere else
+    sink(0);slots.forEach((q,i)=>{close(q);q.spot=null;q.at=s.elapsed+between(C.first)+i*12})
+    mode='';throat.visible=false;rush(0);walked=0;px=player.x;pz=player.z;draught=0
    },
-   frame(s,live){
+   frame(s,on){
     const dt=s.dt
-    light()
+    live=on;light()
     if(!live){                                          // dead, or safe on the gallery
      if(mode){mode='';throat.visible=false;rush(0);sink(0)}
      if(fade&&!(s.dead>0&&fade>.99)){fade=max(0,fade-dt/C.rise);black(fade)}
@@ -695,9 +784,9 @@ export function create(ctx){
       if(here.kill)ctx.kill('That one had no bottom.')
       else{
        // Moves the player: out at the mouth of a different pit.
-       const p=list[to[here.i]]
-       player.x=p.out[0];player.z=p.out[1];player.y=floorAt(player.x,player.z);ctx.lift(C.toss)
-       ctx.record('Pit / it let me out somewhere else')
+       const p=exit(here.p)
+       if(p){player.x=p.out[0];player.z=p.out[1];player.y=floorAt(player.x,player.z);ctx.lift(C.toss)}
+       ctx.record(here.note||'Pit / it let me out somewhere else')
       }
      }
      px=player.x;pz=player.z;return
@@ -710,22 +799,26 @@ export function create(ctx){
     if(!p)return
     const low=player.y-floorAt(player.x,player.z)
     if(d<p.r*(C.trip-1)&&low<C.hop){                     // you can jump one, if you clear it
-     mode='fall';t=0;const i=list.indexOf(p)
-     here={x:p.x,z:p.z,y:p.y,i,kill:i===deep&&armed}
-     throat.material.uniforms.uSolo.value.set(p.x,p.z,p.R,p.y);throat.position.set(p.x,p.y-9,p.z);throat.scale.set(p.R*.98,18,p.R*.98)
-     ctx.lift(C.drop);return
+     // Bottomless, and you have had fair warning of it: that can be the end. Otherwise it costs you your light.
+     const kill=!!p.deep&&p.near>=C.tell&&mercy.may()
+     if(kill)mercy.spend();else if(p.deep)mercy.miss()
+     begin(p.x,p.z,p.R,p,kill,p.deep?'Pit / I fell for longer than the island is tall':'');return
     }
-    // Near a pit you hear your own feet. An honest one says them back. The deep one keeps them.
+    // A bottomless one pulls the air down past you, and says so once.
+    const by=p.deep&&d<C.hear?1-max(0,d)/C.hear:0
+    if(by){p.near+=dt;if(!p.told){p.told=true;ctx.say('The air is going down into that one.')}}
+    if(by||draught){draught=by;rush(C.draught*by**.6)}
+    // Near a pit you hear your own feet. An honest one says them back. A bottomless one keeps them.
     if(step<1.5&&low<.06)walked+=step
     if(walked>clamp(.5+.145*step/max(dt,.001),.55,1.52)){  // the walker's own step length
      walked=0
-     if(d<C.hear){const k=1-max(0,d)/C.hear;heard=list.indexOf(p)===deep?0:C.echo*k;footfall(.1+.16*k,heard,pan(p.x,p.z))}
+     if(d<C.hear){const k=1-max(0,d)/C.hear;heard=p.deep?0:C.echo*k;footfall(.1+.16*k,heard,pan(p.x,p.z))}
     }
    }}
  })()
  // Everything has its place now: lay the shade, then seat the trees in it.
  {
-  const S=24,R=6,n=forest.trees.length+pits.list.length,per=(S+1)*(R+1),idx=[]
+  const S=24,R=6,n=forest.trees.length+TUNE.pits.fixed+TUNE.pits.roam,per=(S+1)*(R+1),idx=[]
   for(let i=0;i<n;i++)for(let j=0;j<R;j++)for(let k=0;k<S;k++){const a=i*per+j*(S+1)+k,b=a+S+1;idx.push(a,a+1,b,a+1,b+1,b)}
   const g=new T.BufferGeometry();g.setIndex(idx)
   g.setAttribute('position',new T.Float32BufferAttribute(new Float32Array(n*per*3),3))
@@ -1034,11 +1127,12 @@ export function create(ctx){
    aim(s)
    if(take===null)pits.release()
    if(s.take!==take){
-    take=s.take;since=0
+    take=s.take;since=0;mercy.relight();mercy.met=false
     lighthouse.reset(s);forest.reset(s);pits.reset(s);pockets.reset(s);shifting.reset(s)
    }
    const live=!(s.dead>0||s.top)
-   armed=live&&s.elapsed>=(ctx.shared.safeUntil??45)
+   armed=live&&s.elapsed>=(ctx.shared.safeUntil??60)
+   mercy.now=s.elapsed;mercy.frame(live)
    lighthouse.frame(s)
    loud(live&&!s.muted&&!pockets.quiet)
    pits.frame(s,live)
@@ -1047,7 +1141,7 @@ export function create(ctx){
    shifting.frame(s,live,falling)
    if((since+=s.dt)>=TUNE.look){
     lighthouse.tick(s,since)
-    if(live&&!falling)forest.tick(s,since)
+    if(live&&!falling){pits.roam(s,since);forest.tick(s,since)}
     since=0
    }
    reshade(s.dt)
