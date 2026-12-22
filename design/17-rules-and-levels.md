@@ -44,7 +44,9 @@ Runs on top of Level 01: nightfall over the first 90 seconds, a camcorder overla
 
 ## 3. Level plan
 
-One island that grows. Each level opens a new region with one signal rule, one survival rule, and one hunter that embodies the survival rule.
+**Decided 21 Dec, 22:40: one continuous island, no level select.** The table below is the order in which regions open on that one island, not a menu. The island should still feel small; depth comes from stretched space (walking toward some places takes longer than walking away, built in `horror/space.js` on the `horror` branch) and from interiors, not from more land.
+
+Each stage opens a new region with one signal rule, one survival rule, and one hunter that embodies the survival rule.
 
 | # | Level | Region added | Survival rule | Hunter | What you carry out |
 | --- | --- | --- | --- | --- | --- |
@@ -64,6 +66,5 @@ Level 05 is where the earlier laws are used against each other, so "level 10 nee
 
 ## 4. Decisions for the two of you
 
-- Is the level table above the game, or should it be one continuous island with no level select?
 - Should hunters obey the survival rules (stare at a stillness hunter in the tower and it is erased)? The research says yes.
 - Who extends `ground()` and `zone()` for Witness Cove?
