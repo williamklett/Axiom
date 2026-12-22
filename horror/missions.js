@@ -42,7 +42,7 @@ const two=n=>String(floor(n)).padStart(2,'0'),clock=t=>two(t/60)+':'+two(t%60)
 
 const CSS=`
 #errands,#errand-prompt,#errand-tint,#errand-fringe,#errand-tape,#errand-end{position:fixed;pointer-events:none}
-#errands{right:3vw;top:22vh;text-align:right;white-space:pre-line}
+#errands{right:3vw;top:max(22vh,calc(4vh + 6.4em));text-align:right;white-space:pre-line}
 #errand-prompt{bottom:calc(16% + 1.8em);width:100%;text-align:center}
 .errand-e #prompt{visibility:hidden}
 #errand-tint,#errand-fringe,#errand-tape,#errand-end{inset:0;opacity:0}
@@ -96,7 +96,7 @@ function buildProps({T,scene,ground},site){
  const mat=(color,o)=>new T.MeshStandardMaterial({color,roughness:.7,...o})
  const wood=mat(0x6b5a48,{roughness:.95}),iron=mat(0x4a4540,{metalness:.5,roughness:.6}),rope=mat(0x8d8066,{roughness:1})
  const brass=mat(0xb98a3e,{metalness:.75,roughness:.32,emissive:0x2a1a06})
- const glass=mat(0xbfdcff,{roughness:.08,metalness:.1,transparent:true,opacity:.62,emissive:0x1c2c40})
+ const glass=mat(0x7c9cc4,{roughness:.12,metalness:.1,transparent:true,opacity:.5,emissive:0x1c2c40})
  const lamp=new T.MeshBasicMaterial({color:0x2a1605})
  const group=(s,parent=scene)=>{const g=new T.Group();if(s)g.position.set(s.x,s.y,s.z);parent.add(g);return g}
  const part=(g,geo,m,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>{

@@ -38,7 +38,7 @@ export const TUNE={
   chance:1/6,notBefore:3,calm:.3,settle:3,                   // when it may stop copying; counted per session
   tell:2,tellMax:10,speed:10.5,turn:5,soonest:6,sprintMax:20,// the tell, then the sprint; soonest: tell to contact
   hear:15,stride:1.55,                                       // silent until this close
-  hide:2,                                                    // unseen for this long and it is gone
+  hide:2,rock:.55,behind:6,                                  // unseen this long and it is gone; cover is a rock this big, this near you
   still:.3,face:.8,stop:3,hold:3,holdFrom:15,                // standing it down
   back:1.7,backMax:14},
  sight:{fov:.72,solid:1.2,cover:.3,samples:10}, // screen cone; rocks that hide it from you; that hide you from it; hill checks
@@ -150,11 +150,13 @@ export function create(ctx){
   return false
  }
  // Does anything of at least radius `big` stand between h and the player?
- function hidden(h,big){
+ // With `reach`, only within that distance of the player: cover you are behind.
+ function hidden(h,big,reach=1e9){
   const dx=h.x-player.x,dz=h.z-player.z,l2=dx*dx+dz*dz||1
   for(let i=0;i<blockers.length;i++){
    const b=blockers[i];if(b[2]<big)continue
    const q=clamp(((b[0]-player.x)*dx+(b[1]-player.z)*dz)/l2)
+   if(q*q*l2>reach*reach)continue
    const ex=player.x+dx*q-b[0],ez=player.z+dz*q-b[1]
    if(ex*ex+ez*ez<b[2]*b[2])return true
   }
@@ -373,7 +375,7 @@ export function create(ctx){
    }
   }else if(mir.mode==='sprint'){
    claim('mirror');mir.since+=dt;mir.moved=0
-   const d=dist(mir),cover=sheltered()||hidden(mir,TUNE.sight.cover)
+   const d=dist(mir),cover=sheltered()||hidden(mir,M.rock,M.behind)
    if(!cover){mir.lx=player.x;mir.lz=player.z}
    // Rule 5: it still can only do what you do. Still, facing it, dark: it stops short.
    const obeys=!cover&&s.speed<M.still&&!torch.visible&&facing(mir)>M.face

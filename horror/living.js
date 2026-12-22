@@ -696,13 +696,13 @@ export function create(ctx){
   }
   // The trail: where you have just been, left foot and right. Wet, so they catch what sky there is.
   const F=TUNE.prints,trail=Array.from({length:F.keep},()=>({x:0,z:0}))
-  const inks=new Float32Array(F.keep),sole=new T.PlaneGeometry(.17,.34).rotateX(-PI/2);sole.setAttribute('ink',new T.InstancedBufferAttribute(inks,1))
+  const inks=new Float32Array(F.keep),sole=new T.PlaneGeometry(.19,.4).rotateX(-PI/2);sole.setAttribute('ink',new T.InstancedBufferAttribute(inks,1))
   const feet=new T.InstancedMesh(sole,new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,
    vertexShader:`attribute float ink;varying float v;varying vec2 st;
    void main(){v=ink;st=uv*2.-1.;gl_Position=projectionMatrix*viewMatrix*instanceMatrix*vec4(position,1.);}`,
    fragmentShader:`varying float v;varying vec2 st;void main(){
     float ball=length((st-vec2(.06,.34))/vec2(.62,.6)),heel=length((st-vec2(0.,-.62))/vec2(.46,.34));
-    gl_FragColor=vec4(vec3(.17,.215,.21),v*(1.-smoothstep(.72,1.,min(ball,heel))));}`}),F.keep)
+    gl_FragColor=vec4(mix(vec3(.16,.2,.195),vec3(.004,.005,.005),smoothstep(.45,.75,min(ball,heel))),v*(1.-smoothstep(.85,1.05,min(ball,heel))));}`}),F.keep)
   feet.frustumCulled=false;feet.visible=false;scene.add(feet)
   const UP=V(0,1,0),nrm=V(),turn=new T.Quaternion()
   let head=0,count=0,left=1,lx=player.x,lz=player.z,clock=0,inside=null,ly=player.y,air=false,rate=1,heavy=0
@@ -721,7 +721,7 @@ export function create(ctx){
    clock+=dt;if(clock>count*F.pace+F.fade+F.rest)clock=0
    for(let i=0;i<F.keep;i++){
     const order=(i-head+count+F.keep)%F.keep,since=clock-order*F.pace
-    inks[i]=order<count&&since>0?.62*smooth(0,.12,since)*(1-smooth(.5,F.fade,since)):0
+    inks[i]=order<count&&since>0?.85*smooth(0,.12,since)*(1-smooth(.5,F.fade,since)):0
    }
    sole.attributes.ink.needsUpdate=true
   }
