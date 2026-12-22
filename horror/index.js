@@ -40,6 +40,9 @@ import * as living from './living.js'
 import * as missions from './missions.js'
 import * as score from './score.js'
 import * as zones from './zones.js'
+import * as weird from './weird.js'
+import * as voices from './voices.js'
+import * as ambience from './ambience.js'
 
 export function initHorror(ctx){
  // ctx.shared: the only channel between horror modules.
@@ -66,7 +69,7 @@ export function initHorror(ctx){
   onStage:()=>stage.by}
  const live=[]
  let take=0
- for(const [name,mod] of Object.entries({places,entities,chase,sea,sounder,living,zones,anomalies,missions,tape,score,space})){
+ for(const [name,mod] of Object.entries({places,entities,chase,sea,sounder,living,zones,weird,anomalies,missions,voices,ambience,tape,score,space})){
   try{live.push({name,inst:mod.create(ctx)})}
   catch(e){console.warn('horror/'+name+' failed to start',e)}
  }
