@@ -1,3 +1,5 @@
+import {overlay} from './stack/overlay.js'
+import {mirrorSignal} from './stack/phase.mjs'
 import {tenements} from './horror/tenements.mjs'
 import {apertureGLSL,reliefMap} from './horror/eclipse.mjs'
 import {dissipation} from './selection.mjs'
@@ -565,6 +567,7 @@ function survival(dt){
  }
 }
 function respawn(){
+ realm?.reset()
  take++;damage=dead=value=loc=0
  player.set(0,ground(0,32),32);yaw=-.12;pitch=.125;resetWalk()
  say('Tape '+take+'  /  Tab to review recordings')
@@ -610,6 +613,19 @@ onkeydown=e=>{
  if(menu.open||e.ctrlKey||e.altKey||e.metaKey)return
  if(e.code==='Tab'||e.code==='Space')e.preventDefault()
  if(e.repeat||dead)return
+ if(realm&&!top&&!document.body.classList.contains("islet-eye")&&e.code==='KeyG'){
+  if(realm.ride>=0)return
+  realm.toggle();syncing=0;until=0;notes=false
+  if(!realm.active)say('Low Water  /  Signal '+value)
+  return
+ }
+ if(realm?.active&&e.code==='KeyE'){realm.enter();return}
+ if(realm?.active&&['KeyF','KeyR','KeyQ','KeyL','Space','Tab'].includes(e.code))return
+ if(realm&&!realm.active&&e.code==='KeyV'){
+  realm.hidden=!realm.hidden
+  say(realm.hidden?'Low Water only':'The Stack  /  Double exposure')
+  return
+ }
  if(burnMode){
   if(ending===4&&e.code==='Enter')location.reload()
   if(e.code==='KeyJ'&&state.jar&&ending<2){state.open=!state.open;state.next=state.open?16*(1+Math.floor((beatNow+4)/16)):null;until=0;return}
@@ -633,9 +649,13 @@ onkeydown=e=>{
   case 'Space':if(!top)gait.leap()
  }
 }
-function move(dt){
+function keyboardLook(dt){
  const key=k=>Number(keys.has(k))
  look((key('ArrowRight')-key('ArrowLeft'))*720*dt,(key('ArrowDown')-key('ArrowUp'))*660*dt)
+}
+function move(dt){
+ const key=k=>Number(keys.has(k))
+ keyboardLook(dt)
  if(top)return
  const before=gait.phase,air=gait.air,fall=gait.fall
  const px=player.x,pz=player.z
@@ -645,6 +665,7 @@ function move(dt){
  // Stretched space: the horror layer scales the ground covered this frame.
  const pace=horror.pace(px,pz,player.x-px,player.z-pz)
  if(pace!==1){player.x=px+(player.x-px)*pace;player.z=pz+(player.z-pz)*pace}
+ if(realm&&!dead)realm.follow(player.x-px,player.z-pz)
  const heel=Math.floor(gait.phase/PI)
  const landed=air>0&&!gait.air
  if(landed||(fall<.4&&gait.fall>=.4)||(heel!==Math.floor(before/PI)&&speed>.5)){
@@ -663,13 +684,30 @@ function bearing(o){
  const angle=Math.atan2(o.x-player.x,player.z-o.z)+yaw
  return '↑↗→↘↓↙←↖'[(Math.round(angle*8/TAU)%8+8)%8]+' '+Math.round(dist(o))+'m'
 }
+function stackEvent(kind){
+ if(kind==='step')footfall(.57,true,Math.sin(realm.phase)*.13)
+ if(kind==='arrive'){yaw=-.12;pitch=.004}
+ if(kind==='cross'){
+  const old=value
+  value=mirrorSignal(value)
+  record('Stack bridge   '+old+' → '+value)
+ }
+}
+function stackHud(){
+ $('header').textContent='● REC   '+String(take).padStart(2,'0')+'  /  THE STACK'
+ $('aside').textContent='FLOOR '+realm.floor
+ $('footer').textContent='SIGNAL   '+value+'\nG return to Low Water'
+ $('#prompt').textContent=realm.ride>=0?'':realm.near()?'E  /  Ascend 37 floors':
+  Math.abs(realm.z)<1.25?'Bridge  /  1 ⇄ 2':''
+ $('#loss').style.opacity=0
+}
 function hud(){
  const near=nearby()
  $('header').textContent='● REC   '+String(take).padStart(2,'0')+'  /  '+regions[loc].name.toUpperCase()
  $('aside').textContent=top?'BEACON ONLINE':relays.map(o=>o.name+' ['+o.goal+']   '+(o.on?'ONLINE':bearing(o))).join('\n')+'\nBeacon   '+(won?'ONLINE':bearing(door))
  const tools=(relays[0].on?'   C stillness in Tower':'')+(relays[1].on?'   C motion in Fen':'')
  $('footer').textContent='SIGNAL   '+value+tools+'\n'+(notes?
- ['GENERATION '+epoch+'  /  SIGNAL LOSS '+Math.round(entropy*100)+'%',...discoveries,...log].join('\n')+'\nTab close':'F pulse   Q probe   R reset   Tab recordings')
+ ['GENERATION '+epoch+'  /  SIGNAL LOSS '+Math.round(entropy*100)+'%',...discoveries,...log].join('\n')+'\nTab close':'F pulse   Q probe   R reset   Tab recordings'+(top?'':'\nG enter Stack   V '+(realm.hidden?'show overlay':'clear overlay')))
  $('#prompt').textContent=syncing?'Hold still  /  '+Math.ceil(5-syncing)+' s   ·   Hold C to borrow stillness':
  elapsed<until?notice:top?'E  /  Descend':near?'E  /  '+(near===door?'Ascend tower':'Tune '+near.name+' relay'):''
  const fade=damage/3.6
@@ -847,7 +885,8 @@ function burnFrame(dt){
 }
 
 // Horror layer hook. Everything frightening lives in ./horror.
-const horror=initHorror({gl,T,scene,contact,sedge,scrub,surfaces:{lime,plate,bark:bark.map,wrack,halo:halo.material.map},cam,ground,zone,regions,player,torch,blockers,relays,door,say,record,burnMode,music:audio,
+const realm=burnMode?null:overlay()
+const horror=initHorror({gl,T,scene,inStack:()=>!!realm?.active,contact,sedge,scrub,surfaces:{lime,plate,bark:bark.map,wrack,halo:halo.material.map},cam,ground,zone,regions,player,torch,blockers,relays,door,say,record,burnMode,music:audio,
  aperture,archive,footAudio:()=>context,
  tower:{x:X,z:Z,h:H},
  lift(v){gait.vy=v},
@@ -880,21 +919,32 @@ const beaconDirection=V()
 const flashes=$('#flashes')
 flashes.checked=!motion.matches
 motion.addEventListener('change',()=>{if(motion.matches)flashes.checked=false})
+let layerTime=0
 function frame(now){
  const dt=Math.min(.08,(now-last)/1000);last=now
+ const inside=!!realm?.active
+ const live=menu.open?0:dt
  if(!menu.open){
-  elapsed+=dt
-  if(burnMode)burnFrame(dt)
-  else {
-  if(dead){dead-=dt;if(dead<=0)respawn()}
-  else for(let i=0;i<4&&!dead;i++){move(dt/4);updateProbes(dt/4);survival(dt/4)}
-  hud()
+  if(inside){
+   keyboardLook(dt)
+   layerTime+=dt
   }
-  horror.update({dt,elapsed,heel:Math.floor(gait.phase/PI),reduced:motion.matches||!flashes.checked,yaw,pitch,loc,speed,value,take,dead,top,won,foreign,muted})
+  realm?.step(dt,yaw,keys,motion.matches,stackEvent)
+  if(inside)stackHud()
+  else{
+   elapsed+=dt
+   if(burnMode)burnFrame(dt)
+   else {
+   if(dead){dead-=dt;if(dead<=0)respawn()}
+   else for(let i=0;i<4&&!dead;i++){move(dt/4);updateProbes(dt/4);survival(dt/4)}
+   hud()
+   }
+   horror.update({dt,elapsed,heel:Math.floor(gait.phase/PI),reduced:motion.matches||!flashes.checked,yaw,pitch,loc,speed,value,take,dead,top,won,foreign,muted})
+  }
  }
  const ecology=flora.update(elapsed,player)
  epoch=ecology.generation
- if(!menu.open){
+ if(!menu.open&&!inside){
   const loss=dead?1:burnMode?burnRisk:damage/3.6
   entropy=dissipation(entropy,ecology.pressure,loss,dt)
   if(top||ending)entropy=0
@@ -945,7 +995,7 @@ function frame(now){
   scene.fog.density+=((foreign?.034:.015)-scene.fog.density)*blend
   density.value=scene.fog.density
  }
- pulse.step(dt,!aperture.z&&flashes.checked&&active&&!menu.open,yaw)
+ pulse.step(dt,!inside&&!aperture.z&&flashes.checked&&active&&!menu.open,yaw)
  surge.value=pulse.light
  marineLight.blackout.value=pulse.ghost+pulse.light
  discharge.position.set(-sin(pulse.heading),.41,-cos(pulse.heading))
@@ -953,7 +1003,9 @@ function frame(now){
  pool.visible=cam.position.distanceTo(pool.position)<33
  cam.updateMatrixWorld()
  beaconDirection.set(X,H+17,Z).applyMatrix4(cam.matrixWorldInverse).normalize()
- recordFrame(scene,cam,elapsed,dt,pulse,entropy,beaconDirection,motion.matches,active?horror.lid():0)
+ const layer=realm&&active?realm.view(live,cam,player,yaw,pitch,gait.air,Math.max(aperture.z,damage/3.6,nearby()?.67:0)):null
+ const lid=inside?(realm.ride<0?0:clamp(Math.min(realm.ride,2.78-realm.ride)*1.8,0,1)):active?horror.lid():0
+ recordFrame(scene,cam,elapsed+layerTime,dt,pulse,inside?0:entropy,beaconDirection,motion.matches,lid,layer)
  requestAnimationFrame(frame)
 }
 pause();frame(last)

@@ -416,7 +416,7 @@ export function create(ctx){
  const atViewer=()=>hypot(player.x-B.x,player.z-B.z)<K.near
  // -- E, only at the viewer. Capture phase, so island.js does not also answer it.
  addEventListener('keydown',e=>{
-  if(e.code!=='KeyE'||!s||menu?.open||e.ctrlKey||e.altKey||e.metaKey||s.dead>0||s.top)return
+  if(ctx.inStack?.()||e.code!=='KeyE'||!s||menu?.open||e.ctrlKey||e.altKey||e.metaKey||s.dead>0||s.top)return
   if(eye.on){e.stopPropagation();if(!e.repeat)shut();return}
   if(atViewer()){e.stopPropagation();if(!e.repeat)held=true}
  },true)

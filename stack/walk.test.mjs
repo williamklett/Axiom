@@ -22,3 +22,51 @@ test('furniture blocks diagonal travel without trapping the player',()=>{
  for(let i=0;i<90;i++)advance(p,walls,.016,0,0,-1,false)
  assert.ok(p.z>20)
 })
+
+import {phase,turn,mirrorSignal} from './phase.mjs'
+test('the second walker follows the island bearing, respects rails and resets on a new take',()=>{
+ const p=phase([])
+ for(let i=0;i<150;i++)p.follow(Math.sin(turn)*.1,-Math.cos(turn)*.1)
+ assert.ok(Math.abs(p.x)<1e-8)
+ assert.ok(p.z>=11.25&&p.z<11.36)
+ p.toggle()
+ const z=p.z
+ p.follow(0,1)
+ assert.equal(p.z,z)
+ p.reset()
+ assert.equal(p.z,21.34)
+ assert.equal(p.weight,.5)
+ assert.equal(p.active,false)
+})
+test('crossing the entire bridge swaps bits only once and the return inverts it',()=>{
+ const p=phase([])
+ let v=1,count=0
+ const cycle=(key,n)=>{
+  const input=new Set([key,'ShiftLeft'])
+  for(let i=0;i<n;i++)p.step(.05,-turn,input,false,k=>{
+   if(k==='cross'){v=mirrorSignal(v);count++}
+  })
+ }
+ p.toggle()
+ Object.assign(p,{x:-12,z:0})
+ cycle('KeyD',55);cycle('KeyA',76)
+ assert.equal(count,0)
+ cycle('KeyD',170)
+ assert.equal(count,1);assert.equal(v,2)
+ cycle('KeyA',170)
+ assert.equal(count,2);assert.equal(v,1)
+ assert.deepEqual([0,1,2,3].map(mirrorSignal),[0,2,1,3])
+})
+test('a lift ride commits once and hidden exposure stays hidden across transitions',()=>{
+ const p=phase([])
+ p.hidden=true;p.toggle()
+ Object.assign(p,{z:-21.6})
+ p.enter();p.toggle()
+ assert.equal(p.active,true)
+ const events=[]
+ for(let i=0;i<60;i++)p.step(.05,0,new Set(),true,e=>events.push(e))
+ assert.deepEqual(events,['arrive'])
+ assert.equal(p.floor,123)
+ p.toggle();p.step(.05,0,new Set(),true,()=>{})
+ assert.equal(p.weight,0)
+})

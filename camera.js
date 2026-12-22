@@ -7,6 +7,12 @@ export function recorder(gl,archive){
   type:hdr?T.HalfFloatType:T.UnsignedByteType,
   generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter
  })
+ // Depth stays independent in the two worlds. Blend exposed light before
+ // the shared optical effects, so rain, grain and lens motion occur once.
+ // Where the island is solid and close, retain its silhouette over the city.
+ const depth=gl.capabilities.isWebGL2||gl.extensions.has('WEBGL_depth_texture')
+ if(depth&&archive)frame.depthTexture=new T.DepthTexture(1,1)
+ const second=new T.WebGLRenderTarget(1,1,{type:frame.texture.type})
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1)
  // Retain one low-resolution luminance exposure in screen coordinates.
  // The retinal imprint stays put when the player turns.
@@ -16,7 +22,8 @@ export function recorder(gl,archive){
  const uniforms={
   lid:{value:0},dustTravel:{value:new T.Vector2()},loss:{value:0},drift:{value:new T.Vector3()},
   imprint:{value:imprint.texture},light:{value:0},ghost:{value:0},
-  picture:{value:frame.texture},clock:{value:0},size:{value:new T.Vector2()},
+  ranges:{value:new T.Vector2()},islandDepth:{value:frame.depthTexture},
+  other:{value:second.texture},overlap:{value:0},picture:{value:frame.texture},clock:{value:0},size:{value:new T.Vector2()},
   gain:{value:1},turn:{value:new T.Vector2()}
  }
  const mat=new T.ShaderMaterial({depthWrite:false,depthTest:false,uniforms,
@@ -24,7 +31,8 @@ export function recorder(gl,archive){
    void main(){tex=uv;gl_Position=vec4(position.xy,0.,1.);}`,
   fragmentShader:`
    varying vec2 tex;
-   uniform sampler2D picture,imprint;
+   uniform sampler2D picture,imprint,other;
+   uniform float overlap;uniform sampler2D islandDepth;uniform vec2 ranges;
    uniform float light,ghost,loss,lid;
    uniform vec3 drift;
    uniform vec2 dustTravel;
@@ -86,6 +94,20 @@ export function recorder(gl,archive){
     vec3 far=textureLod(picture,uv,5.9).rgb;
     c+=max(near-.19,0.)*.21+max(far-.15,0.)*.16;
     c=mix(c,far,.034+.24*drop.z);
+    if(overlap>0.){
+     vec3 room=texture2D(other,uv).rgb;
+     // A soft aperture keeps distant objectives legible down the centre.
+     float bias=1.-.31*(1.-smoothstep(.015,.16,radial))*min(1.,2.*(1.-overlap));
+     float amount=overlap*bias;
+     if(ranges.x>0.){
+      float depth=texture2D(islandDepth,uv).r;
+      float distanceToIsland=ranges.x*ranges.y/mix(ranges.y,ranges.x,depth);
+      float foreground=1.-smoothstep(2.,11.,distanceToIsland);
+      amount*=1.-.67*foreground*min(1.,2.*(1.-overlap));
+     }
+     vec3 mixed=mix(sqrt(max(c,vec3(0.))),sqrt(max(room,vec3(0.))),amount);
+     c=mixed*mixed;
+    }
     // Veiling glare blooms from the exposed sky and wet reflections.
     c+=light*(.14+min(far,vec3(1.))*.72)*vec3(.81,.91,1.);
     c*=gain*(1.-radial*.90)*(1.+light*1.47-ghost*.94);
@@ -114,7 +136,7 @@ export function recorder(gl,archive){
  scene.add(new T.Mesh(new T.PlaneGeometry(2,2),mat))
 
  let lastYaw=0,lastPitch=0
- return function render(world,cam,now,dt,pulse,loss,drift,reduced,lid=0){
+ return function render(world,cam,now,dt,pulse,loss,drift,reduced,lid=0,layer=null){
   uniforms.lid.value=lid
   uniforms.loss.value=reduced?0:loss
   uniforms.drift.value.copy(drift)
@@ -131,8 +153,19 @@ export function recorder(gl,archive){
   uniforms.clock.value=now
   const sky=Math.max(0,Math.cos(yaw))*Math.min(1,Math.max(0,.55+pitch*1.65))
   uniforms.gain.value+=(1.49-.53*sky-uniforms.gain.value)*(1-Math.exp(-dt*3))
+  const solid=layer?.weight===1
+  uniforms.overlap.value=solid?0:layer?.weight||0
+  if(uniforms.overlap.value>0){
+   if(frame.depthTexture)uniforms.ranges.value.set(cam.near,cam.far)
+   const ratio=.8
+   const w=Math.ceil(size.x*ratio),h=Math.ceil(size.y*ratio)
+   if(second.width!==w||second.height!==h)second.setSize(w,h)
+   gl.setRenderTarget(second)
+   gl.render(layer.scene,layer.camera)
+  }
   gl.setRenderTarget(frame)
-  gl.render(world,cam)
+  if(solid)gl.render(layer.scene,layer.camera)
+  else gl.render(world,cam)
   if(archive?.capture>=0){
    gl.setRenderTarget(archive.frames[archive.capture])
    gl.render(copy,camera)

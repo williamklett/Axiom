@@ -1,14 +1,10 @@
-import {metropolis} from './city.js'
-import {transit} from './transit.js'
-import {furnish} from './details.js'
 import * as T from 'three'
 import {recorder} from '../camera.js'
-import {build,V} from './build.js'
-import {homes} from './home.js'
-import {court} from './court.js'
+import {createStack} from './world.js'
 import {advance,lift} from './walk.mjs'
 
-const gl=new T.WebGLRenderer({antialias:true}),scene=new T.Scene()
+const gl=new T.WebGLRenderer({antialias:true})
+const {scene,walls,update}=createStack()
 const cam=new T.PerspectiveCamera(68,1,.036,630)
 const draw=recorder(gl)
 document.body.prepend(gl.domElement)
@@ -18,21 +14,6 @@ function size(){
  gl.setSize(innerWidth,innerHeight)
 }
 size();addEventListener('resize',size)
-scene.background=new T.Color(0x33172d)
-scene.fog=new T.FogExp2(0x341c3c,.032)
-scene.add(new T.HemisphereLight(0xafa9ed,0x8e5853,.66))
-const b=build(scene),plants=homes(b),animate=court(b,plants)
-furnish(b,plants)
-const cars=transit(b)
-const skyline=metropolis(b)
-for(const s of [-1,1]){
- b.box(s*.53,1.36,-22.9,1.04,2.72,.12,0x504e54)
- b.box(s*1.1,1.41,-22.87,.094,2.83,.2,0x241f21)
- b.box(s*.9,1.23,-22.83,.024,2.35,.037,0x978375)
-}
-b.box(0,2.76,-22.84,2.3,.105,.12,0xff4932,b.glow)
-b.light(0,2.53,-22.29,0xfc2437,4,4)
-b.bake()
 const menu=document.querySelector('dialog'),button=document.querySelector('button'),notice=document.querySelector('output')
 const motion=matchMedia('(prefers-reduced-motion: reduce)')
 const music=new Audio('underpass.wav')
@@ -91,7 +72,7 @@ document.onkeydown=e=>{
 }
 document.onkeyup=e=>keys.delete(e.code)
 window.onblur=pause
-const pulse={light:0,ghost:0},drift=V()
+const pulse={light:0,ghost:0},drift=new T.Vector3()
 function frame(now){
  const dt=Math.min(.067,(now-previous)*.001)
  previous=now
@@ -112,7 +93,7 @@ function frame(now){
    yaw+=axis('ArrowLeft','ArrowRight')*dt*1.67
    pitch+=axis('ArrowUp','ArrowDown')*dt*1.25
    pitch=T.MathUtils.clamp(pitch,-1.47,1.47)
-   const moved=advance(p,b.walls,dt,yaw,axis('KeyD','KeyA'),axis('KeyW','KeyS'),keys.has('ShiftLeft')||keys.has('ShiftRight'))
+   const moved=advance(p,walls,dt,yaw,axis('KeyD','KeyA'),axis('KeyW','KeyS'),keys.has('ShiftLeft')||keys.has('ShiftRight'))
    const prev=phase
    phase+=moved*4.17;stride=motion.matches?0:Math.min(1,moved/Math.max(.001,dt*1.6))
    if(Math.floor(prev/Math.PI)!==Math.floor(phase/Math.PI))tap(Math.abs(p.z)<14?154:111,.22,.072)
@@ -124,11 +105,11 @@ function frame(now){
   }
   const a=age-noticed,watch=Math.max(0,Math.min(1,a/3,(10-a)/2))
   if(audio)hum.gain.setTargetAtTime(.043+.045*watch,audio.currentTime,.35)
-  animate(dt,age,floor,watch);cars(age);skyline(age,watch)
+  update(dt,age,floor,watch)
  }
  cam.position.set(p.x+.024*stride*Math.sin(phase)*Math.cos(yaw),1.585-.026*stride*Math.cos(2*phase),p.z-.024*stride*Math.sin(phase)*Math.sin(yaw))
  cam.rotation.set(pitch,yaw,.007*stride*Math.sin(phase),'YXZ')
  draw(scene,cam,age,dt,pulse,0,drift,motion.matches,lid)
  requestAnimationFrame(frame)
 }
-cars(0);skyline(0,0);animate(0,0,floor,0);pause();frame(previous)
+pause();frame(previous)
