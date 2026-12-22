@@ -438,7 +438,7 @@ export function create(ctx){
    }
    c.computeVertexNormals()
    P.add(c,STONE,x-P.X,y-.35-P.Y,z-P.Z,{ry:rand()*6,rx:rand()*.08-.04,clean:true,shade:a=>.5+.4*clamp((a.y+P.Y)*2)})
-   if(g<.1)steps.push(V(x,y,z))
+   if(g<.4)steps.push(V(x,y,z)) // .4: the crossing in terrain.js lifts the seabed to .27 here
   }
   const ix=-76,iz=25,islet=new T.IcosahedronGeometry(4.4,2),a=islet.attributes.position
   for(let i=0;i<a.count;i++){const u=a.getX(i),v=a.getZ(i),w=1+.12*sin(u*1.3+v)+.08*cos(v*2.1);a.setXYZ(i,u*w,a.getY(i)*.27*w,v*w*.8)}
@@ -452,7 +452,7 @@ export function create(ctx){
   const chair=new T.Mesh(mergeGeometries(C),worn);scene.add(chair)
   ticks.push(take=>{
    const i=steps.length+1-2*take
-   if(i>=steps.length-1)chair.position.set(ix+.9,1.14,iz);else chair.position.copy(steps[max(1,i)])
+   if(i>=steps.length-1)chair.position.set(ix+.9,1.14,iz);else chair.position.copy(steps[min(steps.length-1,max(1,i))]??V(ix+.9,1.14,iz))
    chair.rotation.y=.06*sin(take*2)
   })
  }

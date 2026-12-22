@@ -35,7 +35,7 @@ export const TUNE={
    {kind:'slide',x:22,z:32,r:6,rain:.12},{kind:'reverse',x:17,z:-22,r:5,rain:.25}]},
  shifting:{count:5,r:[4.2,6.8],from:35,to:56,apart:26,warn:6,active:[40,90],calm:[120,240],first:[60,200],settle:6,
   atOnce:2,carry:1.4,hurry:3,hear:16,rise:.34}, // hurry: calm runs out this much faster while something hunts you. carry: times walking speed
- prints:{keep:18,every:.72,pace:.24,fade:2.6,rest:1.4},
+ prints:{keep:18,every:.72,pace:.3,fade:8,rest:2},
  // Things placed after us: the drowned and the coral of island.js, anomalies.js anchors, the tide pool. [x,z,r]
  keepOff:[[-17,6,1.6],[-21,-2,1.6],[16,3,1.2],[9.2,-10,1.4],[7.4,6,1],[14,1.4,1.5],[18,3.8,1.5],[22,-9,1.5],[31,13,1.5],
   [-15.2,7.9,1.5],[-19.8,-1.9,1.5],[-25,-5.1,1.5],[-21,15.5,1.5],[-10,31,1.5],[-4,-21,1.5],[14,-28,1.5],[9,36,1.5],[-27,20,1.5],[28,21,1.5],[-18,-17,1.5],[.4,39,1.5],[-1.8,10.1,1.5],
@@ -591,9 +591,9 @@ export function create(ctx){
     vec3 col=earth*(.3+1.6*tex)*smoothstep(-.1,1.15,r0)*(.55+.9*n3(q*vec3(1.3,1.1,1.3)+5.));
     col*=.45+.55*smoothstep(0.,.16,deep);                                   // the lip shades itself
     // Light: sky fading with depth, sun where it clears the mouth, and the torch.
-    vec3 lit=uAmb*exp(-deep*1.5)*(.55+.45*n.y);
+    vec3 lit=uAmb*exp(-deep*2.6)*(.55+.45*n.y);
     vec2 up=q.xz+uSun.xz*(deep/max(uSun.y,.05))-pit.xy;
-    lit+=uSunC*max(0.,dot(n,uSun))*(1.-smoothstep(pit.z*.8,pit.z,length(up)));
+    lit+=uSunC*exp(-deep*.9)*max(0.,dot(n,uSun))*(1.-smoothstep(pit.z*.8,pit.z,length(up)));
     vec3 l=uTorch-q;float far=length(l);l/=far;
     float fall=pow(max(far,.3),-uCone.w)*pow(clamp(1.-pow(far/uCone.z,4.),0.,1.),2.)*smoothstep(uCone.x,uCone.y,dot(-l,uAim));
     vec3 beam=uBeam*fall*(.06+.94*exp(-deep*deep*1.5-deep*1.5));            // darker with depth than it should be: that is what reads as a hole
@@ -920,7 +920,7 @@ export function create(ctx){
    clock+=dt;if(clock>count*F.pace+F.fade+F.rest)clock=0
    for(let i=0;i<F.keep;i++){
     const order=(i-head+count+F.keep)%F.keep,since=clock-order*F.pace
-    inks[i]=order<count&&since>0?.85*smooth(0,.12,since)*(1-smooth(.5,F.fade,since)):0
+    inks[i]=order<count&&since>0?.85*smooth(0,.12,since)*(1-smooth(.45*F.fade,F.fade,since)):0
    }
    sole.attributes.ink.needsUpdate=true
   }

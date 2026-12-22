@@ -48,14 +48,15 @@ const TUNE={
   feint:.55,bluffSlap:.6,feintBeside:[2.6,3.6],rest:[.8,1.6],    // rest: from the false slap to the true strike's release
   rear:.55,patience:2.6,hold:.95,sink:3.2,
   weights:{sweep:.35,lash:.35,grab:.3}},
- sweep:{time:1.5,arc:1.2,inland:6},
+ sweep:{time:1.5,arc:1.2,inland:5},
  lash:{fall:[.26,.5],width:1.05,past:1.2},
  grab:{reach:2.3,speed:4.3,catch:1.05,settle:.45,time:4,slowest:.6,fastest:3,
   escape:1.2,             // seconds of sprinting inland, in total, that frees the player
   first:{time:7,escape:.7}, // the first one is a lesson
   sprint:2.4,             // m/s of the player's own that counts as sprinting without Shift
   walk:.15,run:.42,       // how much of the player's own step still counts while held
-  tight:.6,loose:1.25,longest:10},
+  tight:.6,loose:1.25,longest:10,
+  mercy:.6},              // mercy: share of 'time' that must pass before it can pull them under
  second:{from:3,beside:[9,13],offshore:6},
  surface:{size:34,cells:54,points:15,lift:.075,hump:.5},
  drops:140,
@@ -163,7 +164,7 @@ function makeChain(ground,{length,count:n,base,tip,taper}){
   power:1,lag:.3,               // muscle strength; seconds before the tip hears what the root heard
   lay:0,bx:1,bz:0,              // 0 slack arches up, 1 slack bows sideways along (bx,bz)
   wave:.5,rate:2,               // travelling curl along the body
-  curl:0,limp:0,slick:0,sunk:false,ceil:99, // ceil: nothing rises above this
+  curl:0,limp:0,slick:0,sunk:false,ceil:99,deep:99, // the first `deep` points keep below the height `ceil`
   coil:0,cx:0,cy:0,cz:0,cr:.6,turn:1,
   rocks:[]}
  const D=drive
@@ -196,6 +197,7 @@ function makeChain(ground,{length,count:n,base,tip,taper}){
  }
  function floors(){
   for(let i=0;i<N;i++){
+   if(ticks%8>1&&y[i]>low[i]+4)continue // well clear of it: look less often
    let g=ground(x[i],z[i])
    for(const r of D.rocks){const k=1-((x[i]-r[0])**2+(z[i]-r[1])**2)/(r[2]*r[2]*1.5);if(k>0)g+=r[2]*.95*sqrt(k)}
    low[i]=g
@@ -220,13 +222,13 @@ function makeChain(ground,{length,count:n,base,tip,taper}){
     const px=D.cx+cos(an)*r,pz=D.cz+sin(an)*r,py=D.cy+.42+j*.085+end*(.28+.1*sin(clock*2.3))
     gx+=(px-gx)*k;gy+=(py-gy)*k;gz+=(pz-gz)*k;w+=(17-w)*k;zeta+=(.6-zeta)*k
    }
-   if(gy>D.ceil)gy=D.ceil
+   if(i<D.deep&&gy>D.ceil)gy=D.ceil
    const wet=y[i]<0,drag=1-min(.6,(2*zeta*w+(wet?C.water:C.air))*h),k=w*w*h*h*(1-.92*D.limp)
    const g=wet?.04:1-C.tone*(1-D.limp)
    let vx=(x[i]-ox[i])*drag,vy=(y[i]-oy[i])*drag,vz=(z[i]-oz[i])*drag
    const v=hypot(vx,vy,vz);if(v>most){const c=most/v;vx*=c;vy*=c;vz*=c}
    ox[i]=x[i];oy[i]=y[i];oz[i]=z[i]
-   if(y[i]>D.ceil)vy-=(y[i]-D.ceil)*.03
+   if(i<D.deep&&y[i]>D.ceil)vy-=(y[i]-D.ceil)*.03
    x[i]+=vx+(gx-x[i])*k;y[i]+=vy+(gy-y[i])*k-C.gravity*g*h*h;z[i]+=vz+(gz-z[i])*k
   }
   ox[0]=x[0];oy[0]=y[0];oz[0]=z[0];x[0]=D.rx;y[0]=D.ry;z[0]=D.rz
@@ -253,7 +255,7 @@ function makeChain(ground,{length,count:n,base,tip,taper}){
   // The sea bed does not stop the root, nor any of it once it is leaving.
   const hold=C.grip*(1-D.slick)
   for(let i=5;i<N;i++){
-   if(low[i]<0&&(i<11||D.sunk))continue
+   if(low[i]<0?i<11||D.sunk:i<D.deep&&D.ceil<9)continue // under water it goes through rock, unseen
    const g=low[i]+rad[i]*.8-max(0,14-i)*.3
    if(y[i]<g){y[i]=g;if(oy[i]<g)oy[i]=g;ox[i]+=(x[i]-ox[i])*hold;oz[i]+=(z[i]-oz[i])*hold}
   }
@@ -502,14 +504,14 @@ function buildShade(T,chain,ground){
   polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}))
  m.frustumCulled=false;m.renderOrder=1
  m.userData.draw=()=>{
-  const {X,Y,Z,rad,n}=chain
+  const {X,Y,Z,rad,n,low}=chain
   for(let i=0;i<=n;i++){
    const a=max(0,i-1),b=min(n,i+1);let dx=X[b]-X[a],dz=Z[b]-Z[a];const l=hypot(dx,dz)
    if(l>.05){dx/=l;dz/=l}else{dx=1;dz=0}
-   const g=ground(X[i],Z[i]),up=max(0,Y[i]-g),w=rad[i]*1.5+.16+.14*up
+   const high=Y[i]>low[i]+4,g=high?low[i]:ground(X[i],Z[i]),up=max(0,Y[i]-g),w=rad[i]*1.5+.16+.14*up
    for(let k=0;k<3;k++){
     const x=X[i]-dz*w*(k-1),z=Z[i]+dx*w*(k-1)
-    pos.setXYZ(i*3+k,x,(k===1?g:ground(x,z))+.045,z)
+    pos.setXYZ(i*3+k,x,(k===1||high?g:ground(x,z))+.045,z)
     col.setXYZW(i*3+k,.01,.012,.013,k===1&&i<n?.72*exp(-up*.75)*smooth(-.1,.15,g):0)
    }
   }
@@ -757,8 +759,8 @@ export function create(ctx){
  // -- attention
  function attend(s){
   const dt=s.dt
-  if(s.elapsed<state.calmUntil){state.attention=0;return}
   if(!s.top&&shore.d<N.band)state.nearFor+=dt
+  if(s.elapsed<state.calmUntil){state.attention=0;return}
   if(s.top||shore.d>N.band){state.attention=max(0,state.attention-N.fall*dt);return}
   let g=N.gain
   if(!torch.visible)g*=N.dark
@@ -896,7 +898,7 @@ export function create(ctx){
   return false
  }
  let hit=false
- const feel=()=>{if(!hit)hit=state.phase==='sweep'?touching(.42,1.6):touching(.5,1.7)}
+ const feel=()=>{if(!hit)hit=touching(.42,1.6)}
  function predict(t){lx=player.x+vx*t;lz=player.z+vz*t}
  function choose(){
   if(H.weights[state.force])return state.force
@@ -944,7 +946,7 @@ export function create(ctx){
   hit=false
   let touch=null,wantBurst=0,wantCoil=0,wantCurl=.7*W3,wantPale=1
   mix.groan=mix.creak=mix.slither=mix.grip=mix.heart=mix.exhale=0
-  D.ceil=p==='come'||p==='nose'?-.32:99;D.sunk=p==='sink'||p==='draw';D.slick=0;D.wave+=(.55-D.wave)*min(1,2*dt);D.rate=2;D.limp+=(0-D.limp)*min(1,5*dt)
+  D.ceil=p==='come'||p==='nose'||p==='probe'?-.32:99;D.deep=p==='probe'?C.n*.52:99;D.sunk=p==='sink'||p==='draw';D.slick=0;D.wave+=(.55-D.wave)*min(1,2*dt);D.rate=2;D.limp+=(0-D.limp)*min(1,5*dt)
 
   if(p==='nose'||p==='come'){
    // Under the water, coming in: only a paleness, and the surface lifting over it.
@@ -1013,7 +1015,7 @@ export function create(ctx){
   }else if(p==='lash'||p==='feint'){
    const past=p==='lash'?TUNE.lash.past:.2,x=lx+ldx*past,z=lz+ldz*past,[soon,late]=TUNE.lash.fall
    D.limp=0;aim(x,ground(x,z)+.05,z,34,3.3,.07,0);D.wave=.12;wantCurl=0
-   tension=1;touch=p==='lash'&&!struck?feel:null
+   tension=1;
    mix.creak=.4
    let low=9;for(let i=C.n-8;i<=C.n;i++)low=min(low,C.y[i]-C.low[i]-C.rad[i])
    if(at>=soon&&low<.25||at>=late){
@@ -1021,7 +1023,7 @@ export function create(ctx){
     splash(C.x[e],C.low[e],C.z[e],36,4.6);audio.crack(.6)
     if(p==='lash'){
      // Under it, or within an arm's width of the line it fell along.
-     const a=clamp((player.x-lx)*ldx+(player.z-lz)*ldz,-3,past),off=hypot(player.x-lx-ldx*a,player.z-lz-ldz*a)
+     const a=clamp((player.x-lx)*ldx+(player.z-lz)*ldz,-1.5,past),off=hypot(player.x-lx-ldx*a,player.z-lz-ldz*a)
      struck=true;if(off<TUNE.lash.width&&!inHide()&&kill(s))return
      go('hold',H.hold)
     }else{go('rest',pick(H.rest));side=clamp(-side*1.3||H.side,-6,6)}
@@ -1058,7 +1060,6 @@ export function create(ctx){
    aim(handX,ground(handX,handZ)+.55+.25*W1,handZ,20,2.1,.1,.3);D.wave=.25;D.slick=.6;wantCurl=-.5
    tension=.8;mix.slither=.9;mix.groan=.6
    let near=9;for(let i=C.n-7;i<=C.n;i++)near=min(near,hypot(C.x[i]-player.x,C.z[i]-player.z))
-   findShore()
    if(!hidden&&near<G.catch&&hypot(handX-player.x,handZ-player.z)<G.catch&&shore.d<=H.limit){
     go('grab',G.longest);state.freed=0;lesson=state.grabs++?G:G.first;D.turn=from;coilX=player.x;coilZ=player.z
     ctx.say('It has me. Sprint inland.');audio.impact(.35);rouse()
@@ -1080,9 +1081,9 @@ export function create(ctx){
   if(coil>0&&p!=='grab'){D.cx=coilX;D.cz=coilZ;D.cr=G.loose}
   D.curl+=(wantCurl-D.curl)*(1-exp(-4*dt))
   C.advance(dt,touch)
-  if(hit&&(p==='lash'||p==='sweep')&&!struck){
+  if(hit&&!struck){
    struck=true
-   if(!(p==='sweep'?covered():inHide())){audio.impact(1);if(kill(s))return}
+   if(!covered()){audio.impact(1);if(kill(s))return}
   }
   pale+=(wantPale-pale)*(1-exp(-3*dt));burst+=(wantBurst-burst)*(1-exp(-4*dt))
   shedWater(dt)
@@ -1110,7 +1111,9 @@ export function create(ctx){
   return true
  }
  function hold(s){
-  const dt=s.dt,speed=hypot(ownX,ownZ)/max(dt,1e-4),inland=-(ownX*shore.nx+ownZ*shore.nz)/max(dt,1e-4)
+  // Inland is away from the nearest water, or away from the thing itself: on a spit they differ.
+  const dt=s.dt,k=max(dt,1e-4),speed=hypot(ownX,ownZ)/k,rl=hypot(D.rx-player.x,D.rz-player.z)||1
+  const inland=-min(ownX*shore.nx+ownZ*shore.nz,(ownX*(D.rx-player.x)+ownZ*(D.rz-player.z))/rl)/k
   // Sprinting is Shift, or simply that speed: some ground is slower than it looks.
   const sprint=speed>.6&&inland>speed*.5&&(shift||speed>G.sprint)
   if(sprint)state.freed+=dt
@@ -1120,12 +1123,11 @@ export function create(ctx){
   // Give back most of the step they took, then pull.
   const keep=1-(1-(sprint?G.run:G.walk))*taut
   player.x=lastX+ownX*keep;player.z=lastZ+ownZ*keep
-  findShore()
   const left=max(.35,lesson.time+G.settle-at)
   let v=clamp(shore.d/left,G.slowest,G.fastest)*smooth(G.settle*.5,G.settle+.5,at)*(sprint?.3:1)
   for(let i=0;i<7&&v>0;i++){
    const a=(i+1>>1)*(i%2?1:-1)*.45,c=cos(a),q=sin(a),nx=shore.nx*c-shore.nz*q,nz=shore.nz*c+shore.nx*q
-   if(free(player.x+nx*v*dt,player.z+nz*v*dt)){player.x+=nx*v*dt;player.z+=nz*v*dt;break}
+   if(free(player.x+nx*v*dt,player.z+nz*v*dt)&&(at>lesson.time*G.mercy||ground(player.x+nx*v*dt,player.z+nz*v*dt)>S.level+.02)){player.x+=nx*v*dt;player.z+=nz*v*dt;break}
   }
   player.y=max(player.y,ground(player.x,player.z))
   state.held=at;coilX=player.x;coilZ=player.z
@@ -1134,7 +1136,7 @@ export function create(ctx){
   const l=hypot(D.rx-player.x,D.rz-player.z)||1
   aim(player.x+(D.rx-player.x)/l*D.cr,player.y+.5,player.z+(D.rz-player.z)/l*D.cr,30,1.6,.05,.85);D.wave=.2
   berth(clamp(12.5-shore.d,4.5,10.5),0,4,dt,-1.5) // drawn tight, low, straight out to sea
-  if(ground(player.x,player.z)<S.level||shore.d<.05){if(kill(s)){shared()?.release?.('sea',now);return true}}
+  if(at>lesson.time*G.mercy&&(ground(player.x,player.z)<S.level||shore.d<.05)){if(kill(s)){shared()?.release?.('sea',now);return true}}
   if(state.freed>=lesson.escape||shore.d>H.limit||at>=G.longest){ctx.say('Loose. Keep going.');audio.crack(.5);sink()}
   return false
  }
@@ -1292,7 +1294,7 @@ export function create(ctx){
   if(s.take!==take){take=s.take;reset(s)}
   if(s.dead>0){audio.update(true);return}
   watch(s)
-  if((shoreWait-=s.dt)<=0){shoreWait=S.every;findShore()}
+  if((shoreWait-=s.dt)<=0){shoreWait=state.phase==='grab'||state.phase==='reach'?S.every*.4:S.every;findShore()}
   easeShore(s.dt)
   if(quietPhase())attend(s)
   flood(s)
