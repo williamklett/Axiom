@@ -5,7 +5,9 @@ Download the [game files](https://github.com/williamklett/Axiom/archive/refs/hea
 - **Low Water** · Restore two relays and the lighthouse. Try sending a probe across a seam. Tab reviews your recordings.
 - **The Burn** · Choose the second recording on the title screen. Follow the red seam and listen for the swell. L controls the flashlight, E interacts and J opens or seals the jar.
 
-Use WASD to walk, Shift to run, Space to jump, mouse or arrow keys to look, M for audio and Escape to pause. Reload to start over. Progress lasts for the current session.
+Use WASD to walk, Shift to run, Space to jump, mouse or arrow keys to look, M for audio, H to hide the interface and Escape to pause. Reload to start over. Progress lasts for the current session.
+
+Choose **Afterimage** (ambient) or **Undertow** (deep house) in the start or pause menu. Both original instrumentals run at 122 BPM and share a 192-beat loop. Render them with Python, NumPy and SciPy using `afterimage.py` and `score.py`.
 
 For development, run `npm ci`, `npm test` and `npm run build`. Commit the rebuilt bundle with source changes so the download stays playable.
 
