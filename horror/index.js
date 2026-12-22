@@ -49,6 +49,42 @@ import * as voices from './voices.js'
 import * as ambience from './ambience.js'
 
 export function initHorror(ctx){
+ // PERFORMANCE (both parts are off with #full in the address, for comparison or if they misbehave).
+ const lean=typeof location==='undefined'||!location.hash.includes('full')
+ // 1. One audio engine. Every module used to open its own AudioContext (a dozen of them, each with its
+ //    own audio thread callback): that is what made the music stutter. They now all receive the same one.
+ //    Modules may still call suspend()/close() on it; those are ignored, and the layer itself pauses it with the menu.
+ const Real=globalThis.AudioContext||globalThis.webkitAudioContext
+ let one=null,halt=null
+ if(lean&&Real&&!Real.__axiomShared){
+  const Shared=function(opts){
+   if(!one){one=new Real({latencyHint:'playback',...opts});halt=one.suspend.bind(one)
+    one.suspend=()=>Promise.resolve();one.close=()=>Promise.resolve()}
+   return one
+  }
+  Shared.prototype=Real.prototype;Shared.__axiomShared=true
+  globalThis.AudioContext=Shared;if(globalThis.webkitAudioContext)globalThis.webkitAudioContext=Shared
+  const menu=document.querySelector('dialog')
+  setInterval(()=>{if(!one)return
+   const stop=menu?.open||document.hidden
+   if(stop&&one.state==='running')halt();else if(!stop&&one.state==='suspended')one.resume().catch(()=>{})},250)
+ }
+ // 2. Resolution governor. If frames run long, render fewer pixels (never below 60% of the game's own
+ //    setting); when there is headroom, climb back. Nothing else about the picture changes.
+ const gov={k:1,acc:0,n:0,cool:0}
+ function govern(dt){
+  const gl=ctx.gl;if(!lean||!gl||!(dt>0))return
+  gov.acc+=Math.min(dt,.25);gov.n++
+  if(gov.acc<1.5)return
+  const ms=1000*gov.acc/gov.n;gov.acc=gov.n=0
+  if(gov.cool>0){gov.cool--;return}
+  let k=gov.k
+  if(ms>24)k=Math.max(.6,k*(ms>40?.8:.9));else if(ms<15&&k<1)k=Math.min(1,k*1.06)
+  gov.k=k
+  // Same base the game uses in its own resize handler; reapply if a resize put it back.
+  const base=Math.min(devicePixelRatio,1.35,Math.sqrt(2450000/(innerWidth*innerHeight))),want=base*k
+  if(Math.abs(gl.getPixelRatio()-want)>.01){gl.setPixelRatio(want);gl.setSize(innerWidth,innerHeight);gov.cool=1}
+ }
  // ctx.shared: the only channel between horror modules.
  //   hides   [{x,z,r}]  places where a hunter loses sight of the player (places.js fills it)
  //   threat  0..1       any hunter may raise it each frame with Math.max; index.js decays it
@@ -80,17 +116,22 @@ export function initHorror(ctx){
  // pace(): speed multiplier for a step from (x,z) in unit direction (dx,dz).
  // island.js multiplies the player's step by it, so space can stretch.
  const warp=live.find(m=>m.name==='space')
+ const perf=typeof location!=='undefined'&&location.hash.includes('perf')?(window.__horrorPerf={}):null
  return {lid:()=>ctx.shared.lid||0,sheltered:(x,z)=>ctx.shared.indoors?.(x,z),pace(x,z,dx,dz){
   if(!warp||warp.off||!warp.inst.pace)return 1
   try{const k=warp.inst.pace(x,z,dx,dz);return k>.05&&k<4?k:1}catch(e){warp.off=true;return 1}
  },update(s){
   ctx.shared.lid=0;ctx.aperture.z=0
+  govern(s.dt)
+  // Profiling: open the game with #perf in the address to fill window.__horrorPerf (ms per module, summed).
+  if(perf)perf._frames=(perf._frames||0)+1
   // After the first lighting the lamp fails and the errands begin: the island is dangerous again.
   if(ctx.shared.lampFailed)s={...s,won:false}
   if(s.take!==take){take=s.take;ctx.shared.safeUntil=s.elapsed+60}
   ctx.shared.threat=Math.max(0,ctx.shared.threat-s.dt*.5)
   for(const m of live){
    if(m.off)continue
+   if(perf){const t=performance.now();try{m.inst.update(s)}catch(e){m.off=true;console.warn('horror/'+m.name+' switched off',e)};perf[m.name]=(perf[m.name]||0)+performance.now()-t;continue}
    try{m.inst.update(s)}catch(e){m.off=true;console.warn('horror/'+m.name+' switched off',e)}
   }
  }}

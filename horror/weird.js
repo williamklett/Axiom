@@ -5,13 +5,14 @@
 //
 // To test one: open index.html#weird=<name> (names are in EVENTS). It starts 5 s into every take.
 //
-// This module moves the player twice: through `door`, and out of `pit`. Both are commented there.
+// This module moves the player through `door`, and into `pit` (living.js carries them on from there).
 // ctx.shared.seaGone (0..1) is written while `sea` runs: how silent the sea should be. The sound of
 // the sea belongs to other modules; one that plays it can multiply its level by 1-seaGone.
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import {salt} from './salt.js'
 import * as sites from './places.js'
 import * as laws from './zones.js'
+import * as living from './living.js'
 const {sin,cos,tan,atan,atan2,asin,acos,hypot,abs,min,max,floor,round,sqrt,sign,PI,random}=Math,TAU=2*PI
 
 // Seconds and metres. An event's odds are one in `odds` per take.
@@ -27,7 +28,7 @@ export const EVENTS=[
  {name:'sky',odds:13,line:'The rain stops where it is, and hangs.'},
  {name:'torch',odds:8,line:'A second torch, like yours, sweeps the ground from behind you.'},
  {name:'leaving',odds:10,line:'The litter goes down to the water, a little whenever you look away.'},
- {name:'pit',odds:14,line:'A clean round hole with a rope in it. You wake where you began.'},
+ {name:'pit',odds:14,line:'A clean round hole with a rope in it. It lets you out of another one.'},
  {name:'eye',odds:10,line:'Behind the cloud something enormous is watching you.'},
  {name:'knot',odds:8,line:'One tree has an eye.'}
 ]
@@ -43,7 +44,7 @@ export const TUNE={
  horizon:{close:30,stay:60,open:12,thick:2,shell:55},
  facing:{time:80,within:35,fewest:4},
  door:{near:14,far:22,wide:.43,most:150,to:[28,75],lost:45},
- sky:{hang:12,resume:5},
+ sky:{hang:12,resume:5,more:4},
  torch:{time:4,behind:5},
  leaving:{step:.5,within:40,fewest:4,pause:.7,rush:70,look:4,most:170,gap:.85},
  pit:{near:12,far:20,r:[1.25,2],most:150,fall:1.5,dark:1.1,wake:2.6},
@@ -72,8 +73,15 @@ export function create(ctx){
  const sea=kids.find(o=>o.isMesh&&o.material?.uniforms?.bed&&o.material.uniforms.time)
  const rain=kids.find(o=>o.isLineSegments&&o.material.color?.getHex()===0xb1b6b5)
  const mouth=kids.find(o=>o.geometry?.attributes.aPit)   // the pits of living.js: their places and their shader
- const pits=[]
- if(mouth){const a=mouth.geometry.attributes.aPit;for(let i=0;i<a.count;i++)if(!pits.some(p=>p[0]===a.getX(i)&&p[1]===a.getY(i)))pits.push([a.getX(i),a.getY(i),a.getZ(i)])}
+ const own=[]                                              // every mesh of ours. Hidden until an event wants it.
+ const pits=[]                                            // they come and go, so look again before placing anything
+ function findPits(){
+  pits.length=0
+  for(const o of kids){
+   const a=o.visible&&!own.includes(o)&&o.geometry?.attributes.aPit;if(!a)continue
+   for(let i=0;i<a.count;i++)if(!pits.some(p=>p[0]===a.getX(i)&&p[1]===a.getY(i)))pits.push([a.getX(i),a.getY(i),a.getZ(i)])
+  }
+ }
 
  // ---------- Ground ----------
  const grid=sandMesh?.geometry.attributes.position
@@ -94,7 +102,7 @@ export function create(ctx){
   for(const h of ctx.shared?.hides??[])if(hypot(x-h.x,z-h.z)<h.r+pad)return false
   for(const p of pits)if(hypot(x-p[0],z-p[1])<p[2]+pad+.6)return false
   for(const o of relays)if(hypot(x-o.x,z-o.z)<pad+4)return false
-  if(hypot(x-door.x,z-door.z)<pad+5)return false
+  if(hypot(x-door.x,z-door.z)<pad+5||hypot((x-1.25)/(5.6+pad),(z-23.5)/(9.4+pad))<1)return false   // the tide pool
   for(let a=x-pad;a<=x+pad+.01;a+=.5)for(let b=z-pad;b<=z+pad+.01;b+=.5)if(stony.has(cell(a,b)))return false
   let lo=99,hi=-99
   for(let i=0;i<8;i++){const y=land(x+pad*cos(i*PI/4),z+pad*sin(i*PI/4));lo=min(lo,y);hi=max(hi,y)}
@@ -132,7 +140,7 @@ export function create(ctx){
  }
  // A free, unseen spot, as nearly ahead of the player as can be had.
  function spot(near,far,pad,tall,ok){
-  let best=null,least=PI;const h=heading()
+  findPits();let best=null,least=PI;const h=heading()
   for(let i=0;i<70;i++){
    const a=h+(random()-.5)*TAU*min(1,.25+i/50),d=near+(far-near)*random(),x=player.x-sin(a)*d,z=player.z-cos(a)*d
    const w=abs(wrap(a-h))
@@ -175,7 +183,6 @@ export function create(ctx){
     geo.applyMatrix4(m4.compose(V(x,y,z),turn.setFromEuler(euler.set(a,b,c,'YXZ')),one));parts.push(surface(geo,color,type,dry));return this},
    geo:()=>mergeGeometries(parts)}
  }
- const own=[]                                              // every mesh of ours. Hidden until an event wants it.
  function mesh(g,m,o={}){const e=new T.Mesh(g,m);Object.assign(e,o);own.push(e);scene.add(e);return e}
  const box=(w,h,d)=>new T.BoxGeometry(w,h,d),rod=(r,h,b=r,n=10)=>new T.CylinderGeometry(r,b,h,n)
 
@@ -476,9 +483,9 @@ export function create(ctx){
    g.computeVertexNormals();return g}
   // Each faces +z.
   const kinds={
-   stone(){const k=kit(),r=.17,g=new T.TorusGeometry(r,.085,12,28),p=g.attributes.position   // a stone with a hole through it, on edge
-    for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),a=atan2(y,x),w=1+.13*sin(2*a+1)+.07*sin(5*a);p.setXYZ(i,x*w*1.1,y*w,z*(1.15+.2*sin(3*a)))}
-    g.computeVertexNormals();return k.put(g,0x8d8b80,STONE,[0,.2,0],[-.1,0,0],true).geo()},
+   stone(){const k=kit(),r=.125,g=new T.TorusGeometry(r,.092,16,36),p=g.attributes.position   // a stone with a hole through it, on edge
+    for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),a=atan2(y,x),d=hypot(x,y),w=1+smooth(.09,.2,d)*(.2*sin(a+2.1)+.13*sin(2*a+1)+.05*sin(3*a+.5))+.02*sin(19*x+23*y);p.setXYZ(i,x*w*1.12,y*w,z*(.72+.16*sin(a+.7))+.012*sin(17*y))}
+    g.computeVertexNormals();return k.put(g,0x5b5a54,STONE,[0,.17,0],[-.1,0,0],true).geo()},
    boot(){const k=kit(),l=0x4a3b2c;k.put(rod(.055,.24,.062,14).scale(1,1,1.15),l,PLAIN,[0,.2,-.06],[],true)
     k.put(new T.TorusGeometry(.055,.009,6,18).rotateX(PI/2).scale(1,1,1.15),0x5e4c38,PLAIN,[0,.32,-.06],[],true)
     k.put(pebble(.075,.82,.72,1.75,1),l,PLAIN,[0,.062,.045],[],true);k.put(box(.105,.024,.3),0x1b1815,PLAIN,[0,.012,.02],[],true)
@@ -496,7 +503,7 @@ export function create(ctx){
     k.put(new T.TorusGeometry(.15,.008,6,30),c,IRON,[0,.145,.135],[],true);k.put(new T.TorusGeometry(.15,.005,5,20,PI),0x3b3b38,IRON,[0,.145,.13],[1.35,0,PI],true);return k.geo()}
   }
   const order=['stone','bottle','stone','boot','bucket','stone','chair','bottle','buoy','stone','boot','stone','bottle','buoy','stone','bucket','chair','bottle','stone','boot']
-  const geos={},list=[],route=[spawn,relays[0],door,relays[1],spawn]
+  findPits();const geos={},list=[],route=[spawn,relays[0],door,relays[1],spawn]
   const legs=route.slice(1).map((b,i)=>({a:route[i],b,l:hypot(b.x-route[i].x,b.z-route[i].z)})),total=legs.reduce((s,l)=>s+l.l,0)
   order.forEach((kind,i)=>{
    for(let k=0;k<80;k++){
@@ -583,23 +590,23 @@ export function create(ctx){
  // Rain that hangs is not streaks but beads. They fill space endlessly, so one can walk among them.
  const sky=(()=>{
   const C=TUNE.sky;if(!rain||!sea)return null
-  const n=rain.geometry.attributes.position.count/2,g=new T.BufferGeometry(),pos=new T.BufferAttribute(new Float32Array(n*3),3);g.setAttribute('position',pos)
+  const n=rain.geometry.attributes.position.count/2,g=new T.BufferGeometry(),pos=new T.BufferAttribute(new Float32Array(n*3*C.more),3);g.setAttribute('position',pos)
   const u={eye:{value:V()},fall:{value:0},haze:{value:V()},beam:{value:0},tall:{value:720},density:{value:.015},show:{value:1}}
   const beads=new T.Points(g,new T.ShaderMaterial({uniforms:u,transparent:true,depthWrite:false,
    vertexShader:`uniform vec3 eye;uniform float fall,beam,tall,density;varying float lit,clear;
    void main(){
     vec3 box=vec3(24.,16.,24.),p=position;p.y-=fall;p=eye+mod(p-eye+box*.5,box)-box*.5;
     vec4 v=viewMatrix*vec4(p,1.);float d=length(v.xyz);
-    lit=beam*smoothstep(.87,.955,-v.z/d)*min(1.,9./(d*d+2.));
+    lit=beam*smoothstep(.85,.955,-v.z/d)*min(1.,16./(d*d+4.));
     clear=(1.-smoothstep(8.,12.,d))*smoothstep(.12,.4,d);
-    gl_Position=projectionMatrix*v;gl_PointSize=clamp(tall*.0135/max(.1,-v.z),1.6,20.);
+    gl_Position=projectionMatrix*v;gl_PointSize=clamp(tall*.021/max(.1,-v.z),2.,26.);
    }`,
    fragmentShader:`uniform vec3 haze;uniform float show;varying float lit,clear;
    void main(){
     vec2 q=gl_PointCoord*2.-1.;q.x*=1.25;float r=dot(q,q);if(r>1.)discard;
     float rim=smoothstep(.25,1.,r),glint=smoothstep(.12,.0,length(q-vec2(-.3,-.35))-.12);   // a drop shows the sky upside down
-    vec3 c=haze*(.55+1.1*smoothstep(-.6,.9,q.y))+lit*vec3(1.,.95,.84)*(.35+.65*rim)+glint*(haze*1.6+lit*1.6);
-    gl_FragColor=vec4(c,show*clear*(.35+.35*rim+.5*glint));
+    vec3 c=haze*(.7+3.4*smoothstep(-.5,.9,q.y))+lit*vec3(1.,.95,.84)*(.5+1.1*rim)+glint*(haze*7.+lit*3.);
+    gl_FragColor=vec4(c,show*clear*min(1.,.4+.4*rim+.6*glint));
     #include <colorspace_fragment>
    }`}));beads.frustumCulled=false;own.push(beads);scene.add(beads)
   let clocks=[],wind=null;const held={value:0}
@@ -611,7 +618,7 @@ export function create(ctx){
     if(!clocks.length)return false
     for(const [q,k] of clocks)q[k]=held                                   // clouds, waves and spray stop together
     const a=rain.geometry.attributes.position,b=rain.position
-    for(let i=0;i<n;i++)pos.setXYZ(i,a.getX(2*i)+b.x,a.getY(2*i)+b.y,a.getZ(2*i)+b.z)
+    for(let i=0;i<n*C.more;i++){const j=2*(i%n),k=floor(i/n);pos.setXYZ(i,a.getX(j)+b.x+k*7.3,a.getY(j)+b.y+k*4.1,a.getZ(j)+b.z+k*10.7)}
     pos.needsUpdate=true;rain.visible=false;beads.visible=true;u.fall.value=0;u.show.value=1;return true
    },
    tick(s,t){
@@ -695,8 +702,8 @@ export function create(ctx){
  })()
 
  // ============================================================ 12. A RANDOM PIT
- // living.js draws a true hole on uncut ground; ours borrows its material. Only on the strand,
- // because the player wakes there, and crossing a seam would rewrite the signal they carry.
+ // living.js draws a true hole on uncut ground; ours borrows its material, and its fall. Its pits are
+ // torn open; this one is cut clean, has no spoil around it, and somebody has been down it on a rope.
  const pit=(()=>{
   const C=TUNE.pit,S=48,rings=[0,.3,.6,.85,1],shade=[.96,1,1.1,1.28,1.6]
   function polar(count){
@@ -730,7 +737,7 @@ export function create(ctx){
   rope.geometry=new T.TubeGeometry(new T.LineCurve3(V(),V(0,1,0)),1,.01,5)
   const peg=mesh(kit().put(rod(.022,.75,.016,8),0x5a4334,IRON,[0,.22,0],[.22,0,0]).put(new T.TorusGeometry(.038,.011,6,14),0x8a744e,PLAIN,[0,.36,.03],[PI/2-.2,0,0],true).put(new T.TorusGeometry(.038,.011,6,14),0x8a744e,PLAIN,[0,.385,.036],[PI/2+.1,0,0],true).geo(),worn,{castShadow:true})
   const drop=new T.Group();scene.add(drop)
-  let grass=[],fall=0,awake=0
+  let grass=[],fall=0,awake=0,taken=0
   function sink(d){                                                       // lower the camera, not the player: their height is the walker's
    drop.position.y=-d
    if(d>0){if(cam.parent!==drop)drop.add(cam)}else if(cam.parent===drop)scene.add(cam)
@@ -761,16 +768,17 @@ export function create(ctx){
   }
   return {
    start(){
-    if(loc!==0)return false
-    const r=between(C.r),p=spot(C.near,C.far,r+.5,.4,(x,z)=>ctx.zone(x,z)===0&&laws.zoneAt(x,z)<0&&hypot(x-spawn.x,z-spawn.z)>r+4)
+    if(!living.fall&&loc!==0)return false                                 // our own way out leads to the strand only
+    const r=between(C.r),p=spot(C.near,C.far,r+.5,.4,(x,z)=>ctx.zone(x,z)===loc&&laws.zoneAt(x,z)<0&&hypot(x-spawn.x,z-spawn.z)>r+4)
     if(!p)return false
-    dig(p.x,p.z,r);well.visible=rim.visible=rope.visible=true;fall=awake=0;return true
+    dig(p.x,p.z,r);well.visible=rim.visible=rope.visible=true;fall=awake=taken=0;return true
    },
    tick(s,t){
     ru.density.value=scene.fog?.density??0;ru.lamp.value=torch.visible?1:0
+    if(taken)return (taken+=dt)>1.2&&(taken>12||off(hole.x,hole.z)>6)&&!sees(hole.x,land(hole.x,hole.z),hole.z,hole.r+1.3)
     if(awake){awake+=dt;dim(1-smooth(.2,C.wake,awake));return awake>C.wake}
     if(fall){
-     // MOVES THE PLAYER: held over the shaft while the camera falls, then set down on the beach.
+     // Without living.js. MOVES THE PLAYER: held over the shaft while the camera falls, then set down on the beach.
      fall+=dt;const k=1-Math.exp(-9*dt)
      if(hole){player.x+=(hole.x-player.x)*k;player.z+=(hole.z-player.z)*k}
      sink(min(1.5,4.9*fall*fall));dim(smooth(0,.5,fall))
@@ -780,7 +788,12 @@ export function create(ctx){
      }
      return false
     }
-    if(off(hole.x,hole.z)<hole.r*.8&&player.y-land(player.x,player.z)<.4){fall=.001;return false}
+    if(off(hole.x,hole.z)<hole.r*.8&&player.y-land(player.x,player.z)<.4){
+     // MOVES THE PLAYER, through living.js: down here, and out of some other open pit. The note is one blank line on the tape.
+     if(living.fall?.(ctx,hole.x,hole.z,' ')){taken=.001;ctx.shared.safeUntil=max(ctx.shared.safeUntil||0,now+12)}
+     else if(loc===0)fall=.001
+     return false
+    }
     return !sees(hole.x,land(hole.x,hole.z),hole.z,hole.r+1.3)&&(t>C.most||off(hole.x,hole.z)>32)
    },
    stop(){sink(0);if(hole)close();dim(0)}

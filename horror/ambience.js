@@ -211,7 +211,7 @@ const recipe=(seconds,loop,trim,f)=>Object.assign((ac,dest,o)=>f(ac,dest,{...o,l
 export const RECIPES={
  // ---------------------------------------------------------------- held sounds
  // Three guy wires. The wind excites high partials of a long string, and gusts pull the pitch.
- wires:recipe(12,true,1,(ac,dest,o)=>{
+ wires:recipe(12,true,.76,(ac,dest,o)=>{
   const b=bench(ac,dest,o),tone=b.filter('bandpass',760,1.1),low=b.filter('highpass',140,-3,tone);b.swell(.5)
   b.sway(tone.frequency,.13,260);b.sway(tone.frequency,.071,170)
   for(const [hz,v,slow] of [[98,.5,.11],[131.6,.42,.17],[185.3,.3,.23]]){
@@ -239,7 +239,7 @@ export const RECIPES={
   b.play(voice(ac,'breath'),b.filter('lowpass',2600,-3),{rate:.94});return b.done()
  }),
  // Wind across the mouth of a deep stone pipe.
- wellMouth:recipe(14,true,1.5,(ac,dest,o)=>{
+ wellMouth:recipe(14,true,1.1,(ac,dest,o)=>{
   const b=bench(ac,dest,o),body=b.filter('lowpass',520,-3,b.filter('highpass',45,-3));b.swell(.7)
   const breathing=b.gain(.6,body);b.sway(breathing.gain,.12,.28);b.sway(breathing.gain,.29,.12)
   for(const [hz,v] of [[61,.5],[91.7,.28]]){
@@ -552,7 +552,7 @@ export const SOURCES=[
    if(!q.due('tap',[1.3*k,4.2*k]))return
    q.fire('halyard',{},.6);if(random()<.35)q.fire('halyard',{at:.21*k},.35)
   }},
- {name:'head',x:8,z:-57,radius:32,recipes:['headWind','seaBelow'],where:p=>({x:clamp(p.x,-10,26),z:-66}),
+ {name:'head',x:8,z:-57,radius:28,recipes:['headWind','seaBelow'],where:p=>({x:clamp(p.x,-10,20),z:-66}),
   description:'Exposed wind on the Head, and the sea a long way below it.',
   wrong:'Turn your back on the sea and both stop.',
   layers:[{recipe:'headWind',tau:.3,level:q=>q.north>TUNE.head.back?.7:0},{recipe:'seaBelow',tau:.45,level:q=>q.north>TUNE.head.back?1:0}]},
