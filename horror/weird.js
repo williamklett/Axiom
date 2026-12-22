@@ -46,7 +46,7 @@ export const TUNE={
  facing:{time:80,within:35,fewest:4},
  door:{near:14,far:22,wide:.43,most:150,to:[28,75],lost:45},
  sky:{hang:12,resume:5,more:7},
- torch:{time:4,behind:3.4},
+ torch:{time:4,behind:3.4,bright:2.4},
  leaving:{step:.5,within:40,fewest:4,pause:.7,rush:70,look:4,most:170,gap:.85},
  pit:{near:12,far:20,r:[1.25,2],most:150,fall:1.5,dark:1.1,wake:2.6},
  eye:{rise:20,lag:3,stare:10,most:[120,180],fade:8,blink:2.6,up:.66,half:.36,far:195},
@@ -675,7 +675,7 @@ export function create(ctx){
     const h=a-way*mix(-.75,.62,smooth(0,1,t/C.time))+.03*sin(t*5.1),d=7+1.2*sin(t*1.7)
     lamp.position.set(x,land(x,z)+1.42+.02*sin(t*7),z)
     lamp.target.position.set(x-sin(h)*d,land(x-sin(h)*d,z-cos(h)*d)+.15*sin(t*3.3),z-cos(h)*d)
-    lamp.intensity=torch.intensity*smooth(0,.35,t)*(1-smooth(C.time-.4,C.time,t))*(1-min(1,gone))
+    lamp.intensity=C.bright*torch.intensity*smooth(0,.35,t)*(1-smooth(C.time-.4,C.time,t))*(1-min(1,gone))
     if(!real){
      const k=lamp.intensity,q=lamp.target.position;drape(q.x,q.z);u.at.value.copy(lamp.position);u.to.value.copy(q).sub(lamp.position).normalize()
      u.lum.value.set(lamp.color.r*k,lamp.color.g*k,lamp.color.b*k);u.cone.value.set(cos(lamp.angle),cos(lamp.angle*(1-lamp.penumbra)),lamp.distance||99,lamp.decay);u.density.value=scene.fog?.density??0
@@ -690,12 +690,12 @@ export function create(ctx){
  const leaving=(()=>{
   const C=TUNE.leaving;let going=[],row=0,back=false
   const seen=(x,z)=>sees(x,land(x,z)+.2,z,.5)
-  function shore(x,z,a){for(let d=0;d<70;d+=.4){const u=x+cos(a)*d,v=z+sin(a)*d;if(land(u,v)<.13)return [u,v,d]}return null}
+  function shore(x,z,a){for(let d=0;d<70;d+=.4){const u=x+cos(a)*d,v=z+sin(a)*d;if(land(u,v)<.27)return [u,v,d]}return null}
   return {
    start(){
     going=litter.list.filter(p=>off(p.x,p.z)<C.within);if(going.length<C.fewest)return false
-    let mx=0,mz=0;for(const p of going){mx+=p.x/going.length;mz+=p.z/going.length}
-    let best=null;for(let i=0;i<48;i++){const e=shore(mx,mz,i*TAU/48);if(e&&(!best||e[2]<best[2]))best=[...e,i*TAU/48]}
+    let best=null;for(let i=0;i<48;i++){const e=shore(player.x,player.z,i*TAU/48)   // the water nearest to the player: it has to be found
+    ;if(e&&(!best||e[2]<best[2]))best=[...e,i*TAU/48]}
     if(!best)return false
     const [sx,sz,,a]=best,c=cos(a),d=sin(a)                               // a row along the edge of the water, all looking out
     going.sort((p,q)=>(q.x-p.x)*d-(q.z-p.z)*c)
@@ -757,12 +757,12 @@ export function create(ctx){
     gl_FragDepth=z;
     float lay=.62+.38*sin(st.x*900.+st.y*6.283*2.);
     vec3 v=normalize(cameraPosition-w);float d=distance(cameraPosition,w),face=.35+.65*max(0.,dot(normalize(n),v));
-    vec3 c=vec3(.33,.27,.18)*lay*face*(.4*exp(-deep*1.1)+lamp*exp(-deep*.75)*min(1.,26./(d*d+6.)));
+    vec3 c=vec3(.62,.52,.36)*lay*face*(.4*exp(-deep*1.1)+lamp*exp(-deep*.75)*min(1.,26./(d*d+6.)));
     gl_FragColor=vec4(mix(haze,c,exp(-density*density*d*d)),1.);
     #include <colorspace_fragment>
    }`}),{frustumCulled:false,renderOrder:3})
   rope.geometry=new T.TubeGeometry(new T.LineCurve3(V(),V(0,1,0)),1,.01,5)
-  const peg=mesh(kit().put(rod(.022,.75,.016,8),0x5a4334,IRON,[0,.22,0],[.22,0,0]).put(new T.TorusGeometry(.038,.011,6,14),0x8a744e,PLAIN,[0,.36,.03],[PI/2-.2,0,0],true).put(new T.TorusGeometry(.038,.011,6,14),0x8a744e,PLAIN,[0,.385,.036],[PI/2+.1,0,0],true).geo(),worn,{castShadow:true})
+  const peg=mesh(kit().put(rod(.03,.95,.02,8),0x7a5a44,IRON,[0,.3,0],[.22,0,0]).put(new T.TorusGeometry(.038,.011,6,14),0x8a744e,PLAIN,[0,.36,.03],[PI/2-.2,0,0],true).put(new T.TorusGeometry(.038,.011,6,14),0x8a744e,PLAIN,[0,.385,.036],[PI/2+.1,0,0],true).geo(),worn,{castShadow:true})
   const drop=new T.Group();scene.add(drop)
   let grass=[],fall=0,awake=0,taken=0
   function sink(d){                                                       // lower the camera, not the player: their height is the walker's
@@ -778,10 +778,10 @@ export function create(ctx){
    }
    for(const k in p)p[k].needsUpdate=true;q.position.needsUpdate=q.color.needsUpdate=true
    // The rope: from a peg on the near side, over the lip, and straight down.
-   const a=atan2(player.z-z,player.x-x)+.9,c=cos(a),s=sin(a),at=(d,h)=>V(x+c*d,land(x+c*d,z+s*d)+h,z+s*d)
+   const a=atan2(player.z-z,player.x-x)-.3,c=cos(a),s=sin(a),at=(d,h)=>V(x+c*d,land(x+c*d,z+s*d)+h,z+s*d)
    peg.position.copy(at(r+1.15,-.05));peg.rotation.y=atan2(c,s);peg.visible=true
    const lip=at(r*.93,-.12),path=new T.CatmullRomCurve3([at(r+1.12,.33),at(r+.7,.1),at(r+.3,.035),at(r+.05,.05),lip,V(lip.x-c*.03,lip.y-1.2,lip.z-s*.03),V(lip.x-c*.05,lip.y-3,lip.z),V(lip.x,lip.y-6,lip.z)])
-   rope.geometry.dispose();rope.geometry=new T.TubeGeometry(path,90,.019,7);ru.hole.value.set(x,y,z,r)
+   rope.geometry.dispose();rope.geometry=new T.TubeGeometry(path,90,.027,7);ru.hole.value.set(x,y,z,r)
    // Grass cannot grow in a hole. Remember every blade.
    grass=[]
    const m=ctx.sedge?.instanceMatrix
@@ -887,7 +887,7 @@ export function create(ctx){
 
  // ============================================================ 14. THE EYE IN THE TREE
  const knot=(()=>{
-  const C=TUNE.knot,R=.046
+  const C=TUNE.knot,R=.055
   const u={lampAt:{value:V()},lampTo:{value:V(0,0,-1)},lampC:{value:V()},cone:{value:new T.Vector4(.87,.99,24,1.6)},amb:{value:.35},haze:{value:scene.fog?.color??new T.Color()},density:{value:0},wide:{value:.25}}
   const socket=new T.Group();scene.add(socket);own.push(socket);socket.name='Knot'
   const add=(g,m,p=socket)=>{const o=new T.Mesh(g,m);p.add(o);return o}
@@ -907,14 +907,18 @@ export function create(ctx){
     float spot=smoothstep(cone.x,cone.y,dot(-t,lampTo))*pow(max(d,.3),-cone.w)*pow(clamp(1.-pow(d/cone.z,4.),0.,1.),2.);
     vec3 o=c*(haze*amb*(1.6+N.y)+lampC*spot*(.1+.9*max(0.,dot(N,t)))*.3183);
     o+=lampC*spot*.09*pow(max(0.,dot(N,normalize(t+v))),240.)*3.+haze*.9*pow(max(0.,dot(reflect(-v,N),normalize(vec3(.2,.8,.45)+N*.3))),26.);
+    o+=lampC*spot*vec3(.11,.022,.012)*(1.-smoothstep(wide-.03,wide,r));                   // red at the back, as in a photograph
     float e=distance(cameraPosition,w)*density;
     gl_FragColor=vec4(mix(haze,o,exp(-e*e)),1.);
     #include <colorspace_fragment>
    }`}))
   const rough=(g,k)=>{const p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),w=1+k*(.5*sin(x*130+y*60)+.5*sin(y*170-z*90)+.6*sin(atan2(y,x)*5));p.setXYZ(i,x*w,y*w,z*w)}g.computeVertexNormals();return g}
-  const lid=()=>rough(new T.SphereGeometry(R*1.13,28,12,0,TAU,0,PI/2),.028),top=add(lid(),bark),low=add(lid(),bark)
+  // island.js colours its bark by where it grows, and reads that from the vertex. Ours stands on a node, so ask the node.
+  const skin=bark.clone();skin.onBeforeCompile=(q,gl)=>{bark.onBeforeCompile.call(skin,q,gl);q.vertexShader=q.vertexShader.replace('succession(position.xz)','succession((modelMatrix*vec4(position,1.)).xz)')}
+  skin.customProgramCacheKey=()=>'weird-knot'
+  const lid=()=>rough(new T.SphereGeometry(R*1.13,28,12,0,TAU,0,PI/2),.028),top=add(lid(),skin),low=add(lid(),skin)
   // The knot: swollen rings of bark, drawn out sideways.
-  for(const [r,w,z,sx] of [[.062,.02,.0,1.24],[.09,.026,-.022,1.2],[.125,.03,-.052,1.12]])add(rough(new T.TorusGeometry(r,w,9,36),.05),bark).scale.set(sx,1,.8),socket.children.at(-1).position.z=z
+  for(const [r,w,z,sx] of [[.071,.021,.0,1.2],[.1,.027,-.022,1.17],[.135,.031,-.055,1.1]])add(rough(new T.TorusGeometry(r,w,9,36),.05),skin).scale.set(sx,1,.8),socket.children.at(-1).position.z=z
   socket.children.forEach(o=>o.receiveShadow=true)
   const to=V(),want=new T.Quaternion(),spin=new T.Quaternion(),front=V(0,0,1),q=V()
   let tree=null,open=0,shut=false,blinked=false,wink=1,until=0,flat=0

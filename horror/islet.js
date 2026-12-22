@@ -126,7 +126,7 @@ function build(ctx){
  const line=new T.Mesh(rope,hemp);scene.add(line)
 
  // --- The islet: mast, viewer, the crate with the tea on it.
- const S=kit(),M=ISLET.mast,B=ISLET.viewer,C=ISLET.tea,my=ground(M.x,M.z),by=ground(B.x,B.z),cy=ground(C.x,C.z),head=my+M.high
+ const S=kit(),M=ISLET.mast,B=ISLET.viewer,C=ISLET.tea,my=ground(M.x,M.z),by=ground(B.x,B.z)+.24,cy=ground(C.x,C.z),head=my+M.high
  S.rod(V(M.x,my-.5,M.z),V(M.x+.05,my+6.3,M.z),.115,0x6b5f50,WOOD,.09,9)
  S.rod(V(M.x+.13,my+5.4,M.z),V(M.x+.1,head,M.z),.075,0x7a6d5b,WOOD,.05,8)
  for(const y of [5.55,5.75,6.05,6.2])S.rod(V(M.x+.06,my+y,M.z),V(M.x+.06,my+y+.09,M.z),.17,0x8d8066,PLAIN,.17,9)
@@ -136,7 +136,7 @@ function build(ctx){
  S.rod(V(M.x+.4,head+.09,M.z),V(M.x+.56,head+.08,M.z),.085,0x23282a,IRON,.095,14)
  S.wire([V(M.x+.12,head-.05,M.z+.06),V(M.x+.16,my+7,M.z+.1),V(M.x+.2,my+2.2,M.z-.02),V((M.x+B.x)/2,my+.62,(M.z+B.z)/2),V(B.x-.02,by+.45,B.z+.05),V(B.x,by+1.05,B.z+.02)],.016,0x171614,PLAIN,40)
  // Its screen faces the open sea: to use it, stand with your back to the water.
- S.box(B.x,by+.42,B.z,.12,1.5,.12,0x7d6f5d);S.box(B.x+.02,by+1.33,B.z,.4,.34,.46,0x5c6660,IRON,0,.12);S.box(B.x-.04,by+1.525,B.z,.62,.03,.54,0x774630,IRON,0,.12)
+ S.box(B.x+.03,by+.3,B.z,.12,1.74,.12,0x7d6f5d);S.box(B.x+.02,by+1.33,B.z,.4,.34,.46,0x5c6660,IRON,0,.12);S.box(B.x+.03,by+1.53,B.z,.48,.03,.52,0x774630,IRON,0,.12)
  for(const s of [-1,1])S.box(B.x-.27,by+1.36,B.z+.235*s,.2,.3,.018,0x23282a,IRON,0,.12)
  S.box(B.x-.27,by+1.19,B.z,.2,.018,.46,0x23282a,IRON,0,.12);S.rod(V(B.x+.05,by+1.3,B.z+.22),V(B.x+.05,by+1.3,B.z+.29),.035,0x23282a,IRON,.035,10)
  const plank=(x,y,z,w,h,d)=>S.box(x,y,z,w,h,d,0x4b4338,WOOD,.3),sn=sin(.3),cn=cos(.3)
@@ -231,11 +231,11 @@ function buildEye(ctx,made){
  const M=ISLET.mast,ex=M.x+.62,ez=M.z
  const across=(x,z)=>{let a=LEFT-atan2(-(x-ex),-(z-ez));return (a+(a<-PI?TAU:a>PI?-TAU:0))*PX},down=(x,y,z)=>SKY-Math.atan((y-E)/hypot(x-ex,z-ez))*PX
  const grey=v=>{v=round(255*clamp(v));return 'rgb('+round(v*.8)+','+v+','+round(v*.9)+')'}
- const haze=(v,d)=>.27+(v-.27)*exp(-d/85) // everything fades toward the sky just above the horizon
+ const haze=(v,d)=>.24+(v-.24)*exp(-d/85) // everything fades toward the sky just above the horizon
  let col=0
  function develop(columns){ // true once the strip is finished
   if(col>=strip.width)return true
-  if(!col){const g=land.createLinearGradient(0,0,0,SKY);g.addColorStop(0,grey(.1));g.addColorStop(.6,grey(.17));g.addColorStop(1,grey(.29));land.fillStyle=g;land.fillRect(0,0,strip.width,strip.height)}
+  if(!col){const g=land.createLinearGradient(0,0,0,SKY);g.addColorStop(0,grey(.1));g.addColorStop(.6,grey(.17));g.addColorStop(1,grey(.4));land.fillStyle=g;land.fillRect(0,0,strip.width,strip.height)}
   for(let n=0;n<columns&&col<strip.width;n++,col+=2){
    const a=LEFT-(col+1)/PX,dx=-sin(a),dz=-cos(a);let last=strip.height,before=0
    for(let r=7;r<150;r*=1.035){
@@ -330,13 +330,13 @@ function buildEye(ctx,made){
   shade(k){k=round(k*20)/20;if(k!==dark){dark=k;view.style.opacity=k;view.className=''}},
   open(s){
    on=true;wait=n=written=0;yaw0=s.yaw;pitch0=s.pitch;findHoles()
-   yaw=home=atan2(-(tower.x-ex),-(tower.z-ez))-.2;pitch=-.1 // it starts on the tower, a little to the right
+   yaw=home=atan2(-(tower.x-ex),-(tower.z-ez))-.2;pitch=-.04 // it starts on the tower, a little to the right
    dark=1;view.style.opacity=1;view.className='on';pen.fillStyle='#050807';pen.fillRect(0,0,w,h)
   },
   close(){on=false;dark=0;view.style.opacity=0;view.className=''},
   frame(s,tide,visit){
    const step=K.pan*s.dt
-   yaw+=clamp(clamp(home+s.yaw-yaw0,EAST-K.wide,EAST+K.wide)-yaw,-step,step);pitch+=clamp(clamp(-.1+(s.pitch-pitch0)*.5,-DOWN,TOP)-pitch,-step*.6,step*.6)
+   yaw+=clamp(clamp(home+s.yaw-yaw0,EAST-K.wide,EAST+K.wide)-yaw,-step,step);pitch+=clamp(clamp(-.04+(s.pitch-pitch0)*.5,-DOWN,TOP)-pitch,-step*.6,step*.6)
    if((wait-=s.dt)>0)return
    wait=max(0,wait+1/K.hz)
    survey(queue[n],visit);n=(n+1)%queue.length;written++
@@ -399,8 +399,8 @@ export function create(ctx){
  const made=build(ctx),sheet=buildSheet(ctx),rings=buildRings(ctx,sheet.time),eye=buildEye(ctx,made),sound=sounds()
  const menu=document.querySelector('dialog')
  const style=document.createElement('style'),prompt=document.createElement('div')
- style.textContent='#islet{position:fixed;pointer-events:none;bottom:calc(16% + 3.6em);width:100%;text-align:center}body.clean #islet,body:has(dialog[open]) #islet{display:none}body.islet-eye :is(aside,#aim,footer,#errands){visibility:hidden}'+
-  '#islet-eye{position:fixed;inset:0;z-index:0;opacity:0;pointer-events:none;background:#010202;display:grid;place-items:center}#islet-eye canvas{position:static;width:min(94vw,158vh);height:auto;aspect-ratio:16/9;border-radius:3.4vw;visibility:hidden;filter:contrast(1.12) brightness(.92)}#islet-eye.on canvas{visibility:visible}'+
+ style.textContent='#islet{position:fixed;pointer-events:none;bottom:calc(16% + 3.6em);width:100%;text-align:center}body.clean #islet,body:has(dialog[open]) #islet{display:none}body.islet-eye :is(aside,#aim,footer,#errands){visibility:hidden}body.islet-eye #islet{bottom:1.2vh}'+
+  '#islet-eye{position:fixed;inset:0;z-index:0;opacity:0;pointer-events:none;background:#010202;display:grid;place-items:center}#islet-eye canvas{position:static;width:min(94vw,158vh);height:auto;aspect-ratio:16/9;border-radius:3.4vw;visibility:hidden;filter:contrast(1.12) brightness(1.3)}#islet-eye.on canvas{visibility:visible}'+
   '#islet-eye.on:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(#0000 0 2px,#0004 2px 3px),radial-gradient(ellipse,#0000 48%,#000b 92%)}'
  prompt.id='islet';document.head.append(style);document.body.append(prompt)
  let words='';const put=t=>{if(t!==words)prompt.textContent=words=t}
