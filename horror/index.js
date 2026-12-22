@@ -54,7 +54,9 @@ export function initHorror(ctx){
   claim(name,now){
    if(stage.by&&now-stage.seen>3){stage.by=null;stage.restUntil=now+50}
    if(stage.by===name){stage.seen=now;return true}
-   if(stage.by||now<stage.restUntil)return false
+   // A ringing bell (missions.js) cuts the rest short: every ring should be able to bring something.
+   const bell=ctx.shared.bell,rung=bell&&now<bell.until
+   if(stage.by||(now<stage.restUntil&&!rung))return false
    stage.by=name;stage.seen=now;return true
   },
   release(name,now){if(stage.by===name){stage.by=null;stage.restUntil=now+50+Math.random()*40}},

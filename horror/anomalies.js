@@ -1053,15 +1053,20 @@ export function create(ctx){
  }
 
  // ---------- the raincoat line ----------
- // Read only: the Waver is found by its coat, and is abroad while it is drawn whole.
+ // Read only: the Waver is the one figure in the scene that carries both steam and a cloud of
+ // scraps. It is abroad while it is drawn; the scraps show only while it bursts.
  let waver=null,sought=false,abroad=false,soaked=false
  const wet=paint.clone();wet.onBeforeCompile=paint.onBeforeCompile;wet.color.set(0x7c8079);wet.specular.set(0x9fb0b2)
  function coats(s){
   if(!line)return
-  if(!sought){sought=true;for(const o of scene.children)if(o.isGroup&&!waver)o.traverse(m=>{if(!waver&&m.isMesh&&m.material.color?.getHex?.()===0x6f5c1c)waver={root:o,body:m.parent===o?m:m.parent}})}
-  if(waver&&waver.root.visible){
-   if(waver.body.visible)abroad=true
-   else if(abroad){abroad=false;soaked=true} // it burst
+  if(!sought){
+   sought=true
+   for(const o of scene.children)if(o.isGroup&&o.children.some(m=>m.isPoints)){const scraps=o.children.find(m=>m.isInstancedMesh);if(scraps)waver={root:o,scraps}}
+   if(!waver)console.warn('anomalies: no Waver found, so its coat stays on the line')
+  }
+  if(waver){
+   if(waver.root.visible&&waver.scraps.visible)soaked=true
+   abroad=waver.root.visible&&!waver.scraps.visible
   }
   const c=line.coats[4]
   if(!line.seen){

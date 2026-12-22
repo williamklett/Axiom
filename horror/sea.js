@@ -159,7 +159,7 @@ function makeChain(ground,{length,count:n,base,tip,taper}){
   power:1,lag:.3,               // muscle strength; seconds before the tip hears what the root heard
   lay:0,bx:1,bz:0,              // 0 slack arches up, 1 slack bows sideways along (bx,bz)
   wave:.5,rate:2,               // travelling curl along the body
-  curl:0,limp:0,slick:0,
+  curl:0,limp:0,slick:0,sunk:false,
   coil:0,cx:0,cy:0,cz:0,cr:.6,turn:1,
   rocks:[]}
  const D=drive
@@ -244,9 +244,10 @@ function makeChain(ground,{length,count:n,base,tip,taper}){
     x[i]+=((x[i-1]+x[i+1])/2-x[i])*k;y[i]+=((y[i-1]+y[i+1])/2-y[i])*k;z[i]+=((z[i-1]+z[i+1])/2-z[i])*k
    }
   }
-  // The first stretch is under the sea bed and nobody's business.
+  // The sea bed does not stop the root, nor any of it once it is leaving.
   const hold=C.grip*(1-D.slick)
   for(let i=5;i<N;i++){
+   if(low[i]<0&&(i<11||D.sunk))continue
    const g=low[i]+rad[i]*.8
    if(y[i]<g){y[i]=g;if(oy[i]<g)oy[i]=g;ox[i]+=(x[i]-ox[i])*hold;oz[i]+=(z[i]-oz[i])*hold}
   }
@@ -925,7 +926,7 @@ export function create(ctx){
   hit=false
   let touch=null,wantBurst=0,wantCoil=0,wantCurl=.7*W3,wantPale=1
   mix.groan=mix.creak=mix.slither=mix.grip=mix.heart=mix.exhale=0
-  D.slick=0;D.wave+=(.55-D.wave)*min(1,2*dt);D.rate=2;D.limp+=(0-D.limp)*min(1,5*dt)
+  D.sunk=p==='sink'||p==='draw';D.slick=0;D.wave+=(.55-D.wave)*min(1,2*dt);D.rate=2;D.limp+=(0-D.limp)*min(1,5*dt)
 
   if(p==='nose'||p==='come'){
    // Under the water, coming in: only a paleness, and the surface lifting over it.

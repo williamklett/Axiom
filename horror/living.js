@@ -11,22 +11,23 @@ import * as sites from './places.js'
 const {sin,cos,hypot,atan,atan2,tan,asin,acos,PI,max,min,abs,floor,random,sqrt}=Math,TAU=2*PI,DEG=PI/180
 
 // Everything worth tuning. Seconds, metres, metres per second, degrees where named so.
+// The player walks 1.88 m/s and sprints 4.85; times and distances here are set against that.
 export const TUNE={
  look:.15,                     // how often anything asks "is it being watched?"
  shadow:1.5,                   // least time between refreshes of the baked sun shadow
  tower:{near:4.5,fewest:5,rate:.005,per:10,cap:.6,keep:.15,fixed:3.5,gallery:14,wide:6.5},
  trees:{count:12,byRoute:9,spacing:8,offRoute:1.7,route:10,
-  near:7,far:9,patience:[3,6],step:4,every:.8,max:36,turn:35,bend:1.7, // step, max, turn in degrees
+  near:7,far:9,patience:[4.5,8],step:4,every:1,max:36,turn:35,bend:1.7, // step, max, turn in degrees
   reach:2.2,warn:3.2,movers:2,moveAt:[50,170],moveFrom:30,moveBy:[3,7]},
  pits:{count:6,r:[.85,1.45],trip:.8,hop:.35,gap:14,reachX:40,reachZ:48,line:2.2,spawn:6,relay:6,door:6,
   fall:.6,dark:.3,deep:.95,rise:.7,toss:3,drop:-9,hear:9,echo:1.2,
-  bowl:{x:36,z:44,r:1.7,within:9,hear:13,eyes:2.5,nerve:1.1}},         // the one in the crater: larger, and occupied
- pockets:{light:{g:3.6,fall:1.8},slide:.8,sea:.3,drift:[2,4.5],drops:170,pebbles:7,see:16,
-  // rain: how much of the island's own rain is left while you stand inside
+  bowl:{x:36,z:44,r:1.55,within:9,hear:13,eyes:2.5,nerve:1.1}},         // the one in the crater: larger, and occupied
+ pockets:{light:{g:3.6,fall:1.8},slide:.28,sea:.3,drift:[2,4.5],drops:170,pebbles:7,see:16,
+  // slide: share of walking speed. rain: how much of the island's own rain is left while you stand inside
   list:[{kind:'light',x:-13,z:13,r:5,rain:.12},{kind:'heavy',x:12,z:12,r:4.5,rain:1},{kind:'still',x:-17,z:-14,r:5.5,rain:0},
    {kind:'slide',x:22,z:32,r:6,rain:.12},{kind:'reverse',x:17,z:-22,r:5,rain:.25}]},
- shifting:{count:5,r:[4.2,6.8],from:35,to:56,apart:26,warn:4.6,active:[40,90],calm:[120,240],first:[60,200],settle:6,
-  atOnce:2,carry:2.6,hurry:3,hear:16,rise:.34}, // hurry: calm runs out this much faster while something hunts you
+ shifting:{count:5,r:[4.2,6.8],from:35,to:56,apart:26,warn:6,active:[40,90],calm:[120,240],first:[60,200],settle:6,
+  atOnce:2,carry:1.4,hurry:3,hear:16,rise:.34}, // hurry: calm runs out this much faster while something hunts you. carry: times walking speed
  prints:{keep:18,every:.72,pace:.24,fade:2.6,rest:1.4},
  // Things placed after us: the drowned and the coral of island.js, anomalies.js anchors, the tide pool. [x,z,r]
  keepOff:[[-17,6,1.6],[-21,-2,1.6],[16,3,1.2],[9.2,-10,1.4],[7.4,6,1],[14,1.4,1.5],[18,3.8,1.5],[22,-9,1.5],[31,13,1.5],
@@ -44,6 +45,7 @@ export function create(ctx){
  const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),spawn={x:0,z:32}
  const rnd=lcg(7919)                                    // layout: the same island every visit
  const between=([a,b],r=random)=>a+(b-a)*r()
+ const walk=ctx.speeds?.walk??1.88
  let armed=false                                        // this frame may hurt the player
 
  // ---------- Borrow the island's own materials so nothing looks pasted on ----------
@@ -475,7 +477,7 @@ export function create(ctx){
    const stone=(x,z)=>{for(let a=-B.r;a<=B.r;a+=.5)for(let b=-B.r;b<=B.r;b+=.5)if(stony.has(cell(x+a,z+b)))return true;return false}
    for(let i=0;i<600;i++){
     const a=i*2.39996,d=B.within*sqrt(i/600),x=B.x+d*cos(a),z=B.z+d*sin(a)
-    if(solid(x,z,B.r+.7)||stone(x,z)||!wide(x,z)||list.some(p=>hypot(x-p.x,z-p.z)<8)||(sites.PLACES??[]).some(p=>hypot(x-p.x,z-p.z)<B.r+.9+p.r*.6)||
+    if(solid(x,z,B.r+.7)||stone(x,z)||!wide(x,z)||list.some(p=>hypot(x-p.x,z-p.z)<8)||(sites.PLACES??[]).some(p=>hypot(x-p.x,z-p.z)<B.r+p.r)||
      (ctx.shared?.hides||[]).some(h=>hypot(x-h.x,z-h.z)<B.r+h.r))continue
     list.push({x,z,r:B.r,bowl:true});break
    }
@@ -848,7 +850,7 @@ export function create(ctx){
      }
      if(kind==='slide'){
       // Moves the player: carried sideways, but never into the sea, a trunk or a pit.
-      const x=player.x+inside.dx*C.slide*dt,z=player.z+inside.dz*C.slide*dt
+      const x=player.x+inside.dx*C.slide*walk*dt,z=player.z+inside.dz*C.slide*walk*dt
       if(ground(x,z)>C.sea&&!solid(x,z,.26)&&pits.near(x,z)>.3){player.x=x;player.z=z}
      }
      if(!air)print()
@@ -885,7 +887,7 @@ export function create(ctx){
   const whole=reach([])
   function fits(x,z,r){
    if(hypot(x-spawn.x,z-spawn.z)<r+15||hypot(x-door.x,z-door.z)<r+12||relays.some(q=>hypot(x-q.x,z-q.z)<r+9))return false
-   if(pits.near(x,z)<r+1.8||places.some(p=>hypot(x-p.x,z-p.z)<r+min(p.r,8)*.8+1.2)||list.some(p=>hypot(x-p.x,z-p.z)<C.apart))return false
+   if(pits.near(x,z)<r+1.8||places.some(p=>hypot(x-p.x,z-p.z)<r+(p.r||3)+.5)||(ctx.shared?.hides||[]).some(h=>hypot(x-h.x,z-h.z)<r+h.r+1)||list.some(p=>hypot(x-p.x,z-p.z)<C.apart))return false
    let trunks=0;for(const b of blockers)if(hypot(x-b[0],z-b[1])<r+b[2]&&++trunks>3)return false
    for(let i=0;i<16;i++)if(land(x+(r+1)*cos(i*PI/8),z+(r+1)*sin(i*PI/8))<.45)return false
    return land(x,z)>.8
@@ -984,7 +986,7 @@ export function create(ctx){
       if(d>p.r+.1)shut(p,true)
       else if(!p.shut&&live&&!falling){
        // Moves the player: carried out along the flow and toward the nearer edge, round any trunk, never into the sea.
-       const push=C.carry*dt,ax=dx/d*.75+p.dx*.5,az=dz/d*.75+p.dz*.5,l=hypot(ax,az)||1
+       const push=C.carry*walk*dt,ax=dx/d*.75+p.dx*.5,az=dz/d*.75+p.dz*.5,l=hypot(ax,az)||1
        for(const t of [0,.9,-.9,1.7,-1.7]){
         const x=player.x+(ax*cos(t)-az*sin(t))/l*push,z=player.z+(az*cos(t)+ax*sin(t))/l*push
         if(land(x,z)>.3&&!solid(x,z,.27)&&pits.near(x,z)>.3){player.x=x;player.z=z;break}
