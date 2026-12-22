@@ -453,8 +453,9 @@ export function create(ctx){
    float n3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
     return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
      mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
-   // Earth: ledges where harder layers stand out, and stones pushing through.
-   float relief(vec3 q){return .55*n3(q*vec3(3.,7.,3.))+.3*n3(q*vec3(9.,13.,9.))+.4*smoothstep(.62,.72,n3(q*4.3+7.))+.13*n3(q*31.);}
+   // Torn earth, with stones pushing through it.
+   float rubble(vec3 q){return smoothstep(.56,.86,n3(q*5.3+7.)+.12*n3(q*19.));}
+   float relief(vec3 q){return .6*n3(q*vec3(2.6,3.4,2.6))+.34*n3(q*vec3(8.,9.5,8.))+.5*rubble(q)+.17*n3(q*27.)+.09*n3(q*61.);}
    void main(){
     vec3 d=normalize(P-cameraPosition);
     vec2 o=P.xz-pit.xy;float a=max(dot(d.xz,d.xz),1e-6),b=dot(o,d.xz),c=dot(o,o)-pit.z*pit.z;
@@ -465,15 +466,20 @@ export function create(ctx){
     vec3 n=vec3(-(q.xz-pit.xy)/pit.z,0.).xzy;
     float e=.02,r0=relief(q);
     vec3 grad=vec3(relief(q+vec3(e,0,0))-r0,relief(q+vec3(0,e,0))-r0,relief(q+vec3(0,0,e))-r0)/e;
-    grad-=n*dot(grad,n);n=normalize(n-grad*.09);
+    grad-=n*dot(grad,n);n=normalize(n-grad*.13);
     vec3 w=abs(n)+.001;w/=w.x+w.z;
     vec3 tex=texture2D(uTex,q.zy*.62).rgb*w.x+texture2D(uTex,q.xy*.62).rgb*w.z;
     // Sand, then a black band of old roots, then wet clay.
     float line=deep+.16*n3(q*vec3(2.5,0.,2.5))-.08;
-    vec3 earth=mix(vec3(.62,.54,.43),vec3(.16,.12,.09),smoothstep(.22,.34,line));
-    earth=mix(earth,vec3(.46,.36,.28),smoothstep(.5,.75,line));
-    earth=mix(earth,vec3(.30,.27,.26),smoothstep(1.4,2.6,line));
-    vec3 col=earth*(.35+1.25*tex)*(.5+.75*r0);
+    vec3 earth=mix(vec3(.12,.11,.092),vec3(.034,.028,.022),smoothstep(.1,.34,line));
+    earth=mix(earth,vec3(.125,.098,.074),smoothstep(.42,.95,line));
+    earth=mix(earth,vec3(.075,.07,.068),smoothstep(1.3,2.6,line));
+    earth=mix(earth,vec3(.16,.16,.15),.75*rubble(q));
+    // Thin roots hang out of the dark band.
+    float root=1.-smoothstep(.0,.05,abs(n3(q*vec3(4.2,.9,4.2)+3.)-.5));
+    earth=mix(earth,vec3(.15,.11,.075),root*smoothstep(.15,.3,line)*smoothstep(1.7,.8,line)*.7);
+    vec3 col=earth*(.3+1.6*tex)*smoothstep(-.1,1.15,r0)*(.55+.9*n3(q*vec3(1.3,1.1,1.3)+5.));
+    col*=.45+.55*smoothstep(0.,.16,deep);                                   // the lip shades itself
     // Light: sky fading with depth, sun where it clears the mouth, and the torch.
     vec3 lit=uAmb*exp(-deep*1.5)*(.55+.45*n.y);
     vec2 up=q.xz+uSun.xz*(deep/max(uSun.y,.05))-pit.xy;
@@ -484,7 +490,7 @@ export function create(ctx){
     lit+=beam*max(0.,dot(n,l));
     float wet=smoothstep(.6,1.6,deep)*(.4+.6*n3(q*vec3(5.,.8,5.)));
     float shine=pow(max(0.,dot(n,normalize(l-d))),46.);
-    vec3 outc=col*lit*.3183+beam*shine*wet*.06;
+    vec3 outc=col*lit*.3183+beam*shine*wet*.035;
     outc*=smoothstep(9.,2.,deep);
     float f=1.-exp(-uFog*uFog*dot(P-cameraPosition,P-cameraPosition));
     gl_FragColor=vec4(mix(outc,uHaze,f),1.);
@@ -651,7 +657,7 @@ export function create(ctx){
     float r=length(p.xz)/c.w,far=distance(cameraPosition.xz,c.xz);
     vec3 world=p+c.xyz,v=world-cameraPosition;float near=length(v);
     fade=(1.-smoothstep(.72,1.,r))*smoothstep(0.,.05,y)*(1.-smoothstep(.85,1.,y))*(1.-smoothstep(c.w+4.,c.w+${C.see.toFixed(1)},far));
-    fade*=smoothstep(.25,.9,near)*(k>1.5&&k<2.5?.62:.4)*(1.+lit*1.3*smoothstep(.85,.97,dot(v/near,beam)));
+    fade*=smoothstep(.25,.9,near)*(k>1.5&&k<2.5?.62:k>.5&&k<1.5?.24:.4)*mix(1.,.45,smoothstep(c.w-.5,c.w+2.,far))*(1.+lit*1.3*smoothstep(.85,.97,dot(v/near,beam)));
     gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
    }`,
    fragmentShader:`uniform vec3 haze;varying float fade;void main(){gl_FragColor=vec4(mix(vec3(.47,.5,.5),haze,.25),min(fade,.9));

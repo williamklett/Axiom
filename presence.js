@@ -1,3 +1,4 @@
+import {obsidian} from './obsidian.js'
 import castURL from './materials/castaways.webp'
 import * as T from 'three'
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
@@ -8,60 +9,20 @@ function place(parent,item,x=0,y=0,z=0){
  parent.add(item);item.position.set(x,y,z);return item
 }
 function shape(parent,geo,mat,x,y,z){return place(parent,new T.Mesh(geo,mat),x,y,z)}
-function oval(parent,mat,x,y,z,w,h,d){
- return shape(parent,new T.SphereGeometry(1,16,12),mat,x,y,z).scale.set(w,h,d)
-}
-// Cubic interpolation removes the ridges between successive profile rings.
-function form(parent,mat,rows){
- const sides=56
- const curve=new T.CatmullRomCurve3(rows.map(([y,r,d=1])=>V(r,y,r*d)))
- const offset=new T.CatmullRomCurve3(rows.map(([y,,d,z=0])=>V(0,y,z)))
- const profile=curve.getPoints((rows.length-1)*6)
- const g=new T.LatheGeometry(profile.map(({x,y})=>new T.Vector2(x,y)),sides)
- const p=g.attributes.position
- const shifts=offset.getPoints(profile.length-1)
- for(let i=0;i<p.count;i++){
-  const j=i%profile.length,a=2*PI*Math.floor(i/profile.length)/sides
-  p.setZ(i,cos(a)*profile[j].z+shifts[j].z)
- }
- g.computeVertexNormals()
- // The UV split has duplicate vertices. Share their lighting normals.
- const normals=g.attributes.normal
- for(let i=0;i<profile.length;i++){
-  const j=i+profile.length*sides
-  const n=V().fromBufferAttribute(normals,i).add(V().fromBufferAttribute(normals,j)).normalize()
-  normals.setXYZ(i,...n);normals.setXYZ(j,...n)
- }
- return shape(parent,g,mat,0,0,0)
-}
-
-export function negative({scene,ground,blockers,halo}){
+export function negative({scene,ground,blockers,halo,...lighting}){
  const root=place(scene,new T.Group())
  root.name='Negative'
- const ink=new T.MeshPhongMaterial({color:0x040506,specular:0x040506,shininess:18})
- // Mark only visible ink fragments. Normal depth testing still lets the
- // scene occlude the double. The recorder reads this mask before lens effects.
- ink.onBeforeCompile=shader=>{
-  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
-   '#include <opaque_fragment>\n gl_FragColor.a=0.;')
- }
  const chest=place(root,new T.Group(),0,1.02,0)
- form(chest,ink,[[-.16,.02],[-.12,.144,.79],[-.03,.177,.76],[.14,.124,.81],[.28,.17,.76],[.45,.218,.64],[.54,.241,.51],[.61,.106,.85],[.74,.07,1,.032],[.79,.005]])
  const head=place(chest,new T.Group(),0,.68,.024)
- form(head,ink,[[-.035,.012],[-.02,.073,1,.036],[.07,.117,1.11,.032],[.17,.123,1.07,.025],[.25,.09,1.14],[.29,.012],[.291,0]])
  const limbs=[]
  for(const side of [-1,1]){
   const hip=place(root,new T.Group(),side*.102,.99,0)
-  form(hip,ink,[[-.52,.046],[-.48,.069],[-.35,.075,1.24,.012],[-.18,.096,1.21],[0,.093,1.18],[.044,.045]])
   const knee=place(hip,new T.Group(),0,-.48,0)
-  form(knee,ink,[[-.47,.043],[-.356,.039],[-.16,.067,1.22,-.03],[0,.069],[.04,.035]])
-  oval(knee,ink,0,-.456,.055,.06,.056,.14)
   const shoulder=place(chest,new T.Group(),side*.219,.505,0)
-  form(shoulder,ink,[[-.402,.048],[-.27,.063],[-.07,.078],[0,.078],[.052,.052],[.061,.001]])
   const elbow=place(shoulder,new T.Group(),0,-.385,0)
-  form(elbow,ink,[[-.55,.006],[-.466,.044,.55],[-.396,.05,.68],[-.335,.031],[-.12,.063],[0,.052],[.04,.012]])
   limbs.push({hip,knee,shoulder,elbow,side})
  }
+ const updateSurface=obsidian({root,chest,head,limbs,...lighting})
  const hand=limbs[1].elbow
  const lamp=place(hand,new T.Sprite(new T.SpriteMaterial({map:halo,color:0xffedce,transparent:true,depthWrite:false,opacity:.8})),0,-.427,.056)
  lamp.scale.setScalar(.18)
@@ -127,6 +88,7 @@ export function negative({scene,ground,blockers,halo}){
     elbow.rotation.x-=raising ? .67 : .32*action
    }else if(torch.visible)elbow.rotation.x-=1.06+pitch*.64
   }
+  updateSurface()
   lamp.visible=torch.visible
   mark.visible=gesture==='KeyF'||gesture==='KeyR'||raising
   mark.material.opacity=raising?.7:action

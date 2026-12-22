@@ -1,27 +1,28 @@
 // Ten fixed places on the outer island. Same layout every run; a few details change per take.
 //
 //  name          x      z      r    where        what                             slightly wrong
-//  shack        37.5   40      4    south-east   hut to walk into, lantern, HIDE  the cot is made; one more tally mark each take
-//  trawler     -32.4  -40.2    8    north-west   hull on its side, HIDE           the anchor chain runs taut inland, into the sand
-//  mast         36.5  -46      7    north-east   36 m lattice, slow red lamp      its power cable is cut; every seventh blink is missed
+//  shack        35.5   43.5    4    south-east   hut to walk into, lantern, HIDE  the cot is made; one more tally mark each take
+//  trawler     -33.5  -40      8    north-west   hull on its side, HIDE           the anchor chain runs taut inland, into the sand
+//  mast         40.5  -40      7    north-east   36 m lattice, slow red lamp      its power cable is cut; every seventh blink is missed
 //  walls       -19     43     14    south-west   four broken drystone runs        one clean white stone, somewhere else each take
-//  causeway    -43     21      4    west shore   stones out to an islet           a chair on the islet comes closer each take
-//  slipway       9     64      8    south        rails, winch, raised boat, HIDE  three oars, one far too long
+//  causeway    -47     20.5    4    west shore   stones out to an islet           a chair on the islet comes closer each take
+//  slipway      10     65      8    south        rails, winch, raised boat, HIDE  three oars, one far too long
 //  stakes       50    -15     12    east         old fence line, runs into sea    one pale new post, somewhere else each take
-//  well         -4    -57.5    3    north        ring of stone, deep shaft        the lid is scratched on its underside
-//  washing      45.5    4.5    6    east         a line of washing                dry, over a patch of dry sand, in the rain
-//  cairns      -38.5  -17.5    8    west         stacked stones                   a small new cairn for every take you lost
+//  well        -10    -47      3    north        ring of stone, deep shaft        the lid is scratched on its underside
+//  washing      42      5      6    east         a line of washing                dry, over a patch of dry sand, in the rain
+//  cairns      -35    -12.5    8    west         stacked stones                   a small new cairn for every take you lost
 //
 // Hides (ctx.shared.hides): the shack, the trawler's hold, under the raised boat.
-// The sites avoid the boulders, trees and grass that island.js scatters. If that
-// scatter changes, re-check the shack and boat first. Nothing here kills.
+// The sites were picked to miss the boulders and trees that island.js scatters. If
+// the terrain changes the scatter, create() shifts a building up to 3 m to stay clear
+// (and updates PLACES), and always clears the grass inside. Nothing here kills.
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 
 export const PLACES=[
- {name:'shack',x:37.5,z:40,r:4},{name:'trawler',x:-32.4,z:-40.2,r:8},{name:'mast',x:36.5,z:-46,r:7},
- {name:'walls',x:-19,z:43,r:14},{name:'causeway',x:-43,z:21,r:4},{name:'slipway',x:9,z:64,r:8},
- {name:'stakes',x:50,z:-15,r:12},{name:'well',x:-4,z:-57.5,r:3},{name:'washing',x:45.5,z:4.5,r:6},
- {name:'cairns',x:-38.5,z:-17.5,r:8}
+ {name:'shack',x:35.5,z:43.5,r:4},{name:'trawler',x:-33.5,z:-40,r:8},{name:'mast',x:40.5,z:-40,r:7},
+ {name:'walls',x:-19,z:43,r:14},{name:'causeway',x:-47,z:20.5,r:4},{name:'slipway',x:10,z:65,r:8},
+ {name:'stakes',x:50,z:-15,r:12},{name:'well',x:-10,z:-47,r:3},{name:'washing',x:42,z:5,r:6},
+ {name:'cairns',x:-35,z:-12.5,r:8}
 ]
 const {sin,cos,hypot,PI,abs,max,min,floor,sqrt,sign}=Math
 const clamp=(v,a=0,b=1)=>max(a,min(b,v)), mix=(a,b,t)=>a+(b-a)*t
@@ -61,8 +62,25 @@ export function create(ctx){
  // --- A place gathers primitives in its own frame (x along, z out, y from the
  // ground at its centre) and becomes a single mesh.
  const paint=new T.Color(),p=V(0,0,0),q=V(0,0,0),matrix=new T.Matrix4(),e=new T.Euler(),turn=new T.Quaternion(),one=V(1,1,1)
- function place(name,ry=0,{x:X,z:Z}=PLACES.find(o=>o.name===name)){
-  const Y=ground(X,Z),s=sin(ry),c=cos(ry),parts=[]
+ // Local (x,z) of a world point in a frame at o turned by ry.
+ const within=(o,ry,x,z,hx,hz)=>{const a=x-o.x,b=z-o.z;return abs(a*cos(ry)-b*sin(ry))<hx&&abs(a*sin(ry)+b*cos(ry))<hz}
+ const mown=[]
+ function mow(){ // flatten island.js's grass inside buildings
+  scene.traverse(o=>{
+   if(!o.isInstancedMesh||!(o.material.alphaTest>0))return
+   const a=o.instanceMatrix.array
+   for(let i=0;i<o.count;i++)if(mown.some(m=>within(m.o,m.ry,a[16*i+12],a[16*i+14],m.hx,m.hz)))a.fill(0,16*i,16*i+11)
+   o.instanceMatrix.needsUpdate=true
+  })
+ }
+ // hx,hz: half size of a footprint to keep free of rocks, trees and grass.
+ function place(name,ry=0,hx=0,hz=0,o=PLACES.find(o=>o.name===name)){
+  if(hx){
+   const ox=o.x,oz=o.z,ok=()=>!old.some(b=>within(o,ry,b[0],b[1],hx+b[2],hz+b[2]))
+   for(let i=0;i<72&&!ok();i++){const r=.5*(1+floor(i/12));o.x=ox+r*cos(i*PI/6);o.z=oz+r*sin(i*PI/6)}
+   mown.push({o,ry,hx,hz})
+  }
+  const {x:X,z:Z}=o,Y=ground(X,Z),s=sin(ry),c=cos(ry),parts=[]
   const wx=(x,z)=>X+x*c+z*s,wz=(x,z)=>Z-x*s+z*c
   const P={X,Y,Z,wx,wz,
    at:(x,z)=>ground(wx(x,z),wz(x,z))-Y, // terrain height in this frame
@@ -136,7 +154,7 @@ export function create(ctx){
  // --- 1. The keeper's shack. Door on the seaward side, window looking inland.
  const lantern={x:0,y:0,z:0,heat:0,lit:false}
  {
-  const P=place('shack',1.1),{at,box,rod}=P,A=2.4,B=1.9
+  const P=place('shack',1.1,2.7,2.2),{at,box,rod}=P,A=2.4,B=1.9
   let high=-9
   for(let x=-A;x<=A;x+=.6)for(let z=-B;z<=B+.01;z+=.475)high=max(high,at(x,z))
   const roof=z=>high+2.32-.09*z // underside, falling toward the sea
@@ -198,7 +216,7 @@ export function create(ctx){
   // One light, always present: switching its visibility would recompile every shader.
   const glow=new T.PointLight(0xff9d45,0,7,1.7)
   Object.assign(lantern,{x:P.wx(lx,lz),y:P.Y+ly+.17,z:P.wz(lx,lz),glass,glow,cold:new T.Color(0x1c1a15),hot:new T.Color(0xffc06a),
-   within:()=>{const dx=player.x-P.X,dz=player.z-P.Z;return abs(dx*cos(1.1)-dz*sin(1.1))<A&&abs(dx*sin(1.1)+dz*cos(1.1))<B}})
+   within:()=>within({x:P.X,z:P.Z},1.1,player.x,player.z,A,B)})
   glow.position.set(P.wx(lx-.1,lz),lantern.y+.25,P.wz(lx-.1,lz));scene.add(glow)
   ticks.push(()=>{lantern.heat=0;lantern.lit=false;glow.intensity=0;glass.material.color.copy(lantern.cold)})
 
@@ -223,7 +241,7 @@ export function create(ctx){
 
  // --- 2. The trawler, on its side with the open deck toward the sea. Bow at +x.
  {
-  const P=place('trawler',-2.58),{at,box,rod}=P,L=13,D=2.9,roll=1.7
+  const P=place('trawler',-2.58,6.6,1.9),{at,box,rod}=P,L=13,D=2.9,roll=1.7
   const tilt=clamp((at(5,0)-at(-5,0))/10,-.12,.12),lie=g=>g.rotateX(roll).translate(0,1.55,-1.45).rotateZ(tilt)
   const h=(x,y)=>y+x*tilt
   for(const [a,b,color] of [[-1,-.86,IVORY],[-.86,-.5,DARK],[-.5,.5,RUST],[.5,.86,DARK],[.86,1,IVORY]]){
@@ -272,7 +290,7 @@ export function create(ctx){
  // --- 3. The radio mast.
  const lamp={mat:null}
  {
-  const P=place('mast',2.37),{at,box,rod}=P,top=36,N=15
+  const P=place('mast',2.37,1.3,1.3),{at,box,rod}=P,top=36,N=15
   const leg=(k,y)=>{const r=mix(.95,.2,y/top),a=k*2*PI/3+PI/6;return V(r*cos(a),y,r*sin(a))}
   for(let k=0;k<3;k++){
    const f=leg(k,0);rod(V(f.x,at(f.x,f.z)-.3,f.z),leg(k,top),.055,IRON,{end:.03,sides:5})
@@ -306,7 +324,7 @@ export function create(ctx){
  // --- 4. Drystone walls: chest to head high, a way through every few metres.
  {
   const P=place('walls'),tops=[]
-  for(const line of [[[-31,48],[-22,43.5],[-9,38]],[[-12,44.5],[-7,52],[-4.5,57]],[[-34,38],[-28,33],[-21,29.5]],[[20,43],[24,49],[28,54.5]]]){
+  for(const line of [[[-31,48],[-22,43.5],[-9,38]],[[-12,44.5],[-7,52],[-4.5,57]],[[-34,38],[-28,33],[-21,29.5]],[[18,42],[21,48],[25,55]]]){
    let s=0
    for(let i=1;i<line.length;i++){
     const [ax,az]=line[i-1],[bx,bz]=line[i],len=hypot(bx-ax,bz-az)
@@ -329,12 +347,12 @@ export function create(ctx){
  {
   const P=place('causeway'),steps=[]
   for(let i=0;i<19;i++){
-   const x=-41.2-i*1.42,z=20.4+.012*i*i+.5*sin(i*.7),g=ground(x,z),y=max(g+.05,.27+.05*sin(i*2.3)),r=.5+.14*rand()
+   const x=-46-i*1.42,z=20.4+.012*i*i+.5*sin(i*.7),g=ground(x,z),y=max(g+.05,.27+.05*sin(i*2.3)),r=.5+.14*rand()
    const c=new T.CylinderGeometry(r,r*1.25,.7,7).scale(1.15,1,.9)
    P.add(c,STONE,x-P.X,y-.35-P.Y,z-P.Z,{ry:rand()*6,rx:rand()*.08-.04,clean:true,shade:a=>.5+.4*clamp((a.y+P.Y)*2)})
    if(g<.1)steps.push(V(x,y,z))
   }
-  const ix=-71.5,iz=25,islet=new T.IcosahedronGeometry(4.4,2),a=islet.attributes.position
+  const ix=-76,iz=25,islet=new T.IcosahedronGeometry(4.4,2),a=islet.attributes.position
   for(let i=0;i<a.count;i++){const u=a.getX(i),v=a.getZ(i),w=1+.12*sin(u*1.3+v)+.08*cos(v*2.1);a.setXYZ(i,u*w,a.getY(i)*.27*w,v*w*.8)}
   islet.computeVertexNormals();P.add(islet,STONE,ix-P.X,.1-P.Y,iz-P.Z,{clean:true})
   P.rod(V(ix-1.4-P.X,.9-P.Y,iz-.8-P.Z),V(ix-1.7-P.X,4-P.Y,iz-.6-P.Z),.08,WOOD,{clean:true});P.box(ix-1.7-P.X,4-P.Y,iz-.6-P.Z,.5,.4,.4,RUST,{clean:true})
@@ -367,7 +385,7 @@ export function create(ctx){
   P.done()
   P.fence(sx-.45,wz,sx+.45,wz,.32)
 
-  const B=place('boat',1.77,{x:13.5,z:65.5})
+  const B=place('boat',.89,2.4,1.3,{x:15,z:68})
   let high=-9
   for(let x=-2;x<=2;x+=.5)for(const z of [-.8,0,.8])high=max(high,B.at(x,z))
   const rim=high+1.86,flip=g=>g.rotateX(PI).translate(0,rim+.8,0),under={shade:()=>.32}
@@ -415,7 +433,7 @@ export function create(ctx){
  // --- 8. The well.
  const shaft={lit:{value:0}}
  {
-  const P=place('well',.4),{at,box,rod}=P
+  const P=place('well',.4,1.5,1.7),{at,box,rod}=P
   let high=-9
   for(let i=0;i<8;i++)high=max(high,at(cos(i*PI/4),sin(i*PI/4)))
   for(let c=0;c<4;c++)for(let i=0;i<13;i++){
@@ -454,7 +472,7 @@ export function create(ctx){
 
  // --- 9. The washing.
  {
-  const P=place('washing',2.44),{at,box,rod}=P,xs=[-4.8,0,4.8],topAt=x=>at(x,0)+2.15
+  const P=place('washing',2.42,5.2,1.1),{at,box,rod}=P,xs=[-4.8,0,4.8],topAt=x=>at(x,0)+2.15
   for(const x of xs){rod(V(x,at(x,0)-.4,0),V(x,topAt(x)+.12,0),.07,WOOD);rod(V(x,topAt(x),-.45),V(x,topAt(x),.45),.035,WOOD);P.block(x,0,.14)}
   const line=(x,s)=>{const i=x<0?0:1,t=(x-xs[i])/4.8;return mix(topAt(xs[i]),topAt(xs[i+1]),t)-.22*4*t*(1-t)}
   for(const s of [-.4,.4])for(let x=-4.8;x<4.79;x+=.6)rod(V(x,line(x),s),V(x+.6,line(x+.6),s),.01,DARK,{sides:3})
@@ -502,6 +520,8 @@ export function create(ctx){
   fresh.count=n;fresh.computeBoundingSphere();scene.add(fresh)
   ticks.push(take=>{fresh.count=clamp(take-1,0,n);fresh.visible=take>1})
  }
+
+ mow()
 
  // --- Per frame: the lantern, the mast lamp, the torch down the well.
  let take=-1
