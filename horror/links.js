@@ -34,7 +34,7 @@ export const TUNE={
  fade:5.5,                                            // how long missions.js holds the threat after a ring
  lantern:{reach:36,glow:.3,flare:.85,size:3.4},
  pit:{within:.85,fall:.7,depth:4},
- sea:{awake:.45,reach:24,low:.75,drag:1.5},
+ sea:{awake:.45,reach:34,low:.75,drag:1.5},
  birds:{count:3,see:60,speed:17,high:12,stand:2.2},
  fog:{grown:.5,relay:.1,ease:.4},
  stone:{keep:3,reach:1.9,lasts:6,near:32}

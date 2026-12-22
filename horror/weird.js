@@ -49,7 +49,7 @@ export const TUNE={
  torch:{time:4,behind:3.4,bright:2.4},
  leaving:{step:.5,within:40,fewest:4,pause:.7,rush:70,look:4,most:170,gap:.85},
  pit:{near:12,far:20,r:[1.25,2],most:150,fall:1.5,dark:1.1,wake:2.6},
- eye:{rise:20,lag:3,stare:10,most:[120,180],fade:8,blink:2.6,up:.66,half:.36,far:195},
+ eye:{rise:20,lag:3,stare:10,most:[120,180],fade:8,blink:2.6,up:.84,half:.38,far:195},
  knot:{near:12,far:25,high:1.58,shut:3,open:8,blink:5,most:[120,180]}
 }
 const clamp=(v,a=0,b=1)=>max(a,min(b,v)),mix=(a,b,t)=>a+(b-a)*t
@@ -849,7 +849,7 @@ export function create(ctx){
     float iris=1.-smoothstep(.335,.44,r),pupil=1.-smoothstep(.095,.205,r+.02*ray);
     float white=.92-.4*abs(q.x)-.18*smoothstep(.0,.5,q.y);
     float ring=smoothstep(.25,.37,r)*iris;
-    float tone=mix(white,.36+.42*ray-.24*ring,iris);tone=mix(tone,.035,pupil);
+    float tone=mix(white,.22+.42*ray-.2*ring,iris);tone=mix(tone,.035,pupil);
     tone+=.95*(1.-smoothstep(.0,.085,length(q-gaze*.6-vec2(-.13,.15))));                // a wet light on it
     vec3 c=haze*tone*2.5*mix(vec3(1.),vec3(.86,1.04,1.02),iris);
     float edge=1.-smoothstep(.72,1.,length(p));
@@ -902,12 +902,12 @@ export function create(ctx){
     float vein=smoothstep(.42,.5,1.-abs(v2(vec2(a*6.+2.5*v2(l.xy*30.),r*7.))-.5)*1.1)*smoothstep(.62,1.15,r);
     vec3 c=mix(vec3(.74,.69,.58),vec3(.5,.16,.11),.6*vein+.35*smoothstep(.8,1.3,r));
     vec3 iris=mix(vec3(.10,.075,.035),vec3(.46,.35,.13),ray)*(1.-.75*smoothstep(.42,.56,r))+vec3(.2,.1,.02)*(1.-smoothstep(wide,wide+.13,r));
-    c=mix(c,iris,1.-smoothstep(.53,.59,r));c*=smoothstep(wide-.035,wide+.03,r);
+    c=mix(c,iris,1.-smoothstep(.53,.59,r));c*=.42*smoothstep(wide-.035,wide+.03,r);
     vec3 N=normalize(n),v=normalize(cameraPosition-w),t=lampAt-w;float d=length(t);t/=d;
     float spot=smoothstep(cone.x,cone.y,dot(-t,lampTo))*pow(max(d,.3),-cone.w)*pow(clamp(1.-pow(d/cone.z,4.),0.,1.),2.);
     vec3 o=c*(haze*amb*(1.6+N.y)+lampC*spot*(.1+.9*max(0.,dot(N,t)))*.3183);
     o+=lampC*spot*.09*pow(max(0.,dot(N,normalize(t+v))),240.)*3.+haze*.9*pow(max(0.,dot(reflect(-v,N),normalize(vec3(.2,.8,.45)+N*.3))),26.);
-    o+=lampC*spot*vec3(.11,.022,.012)*(1.-smoothstep(wide-.03,wide,r));                   // red at the back, as in a photograph
+    o+=lampC*spot*vec3(.05,.01,.005)*(1.-smoothstep(wide-.03,wide,r));                   // red at the back, as in a photograph
     float e=distance(cameraPosition,w)*density;
     gl_FragColor=vec4(mix(haze,o,exp(-e*e)),1.);
     #include <colorspace_fragment>
@@ -917,8 +917,12 @@ export function create(ctx){
   const skin=bark.clone();skin.onBeforeCompile=(q,gl)=>{bark.onBeforeCompile.call(skin,q,gl);q.vertexShader=q.vertexShader.replace('succession(position.xz)','succession((modelMatrix*vec4(position,1.)).xz)')}
   skin.customProgramCacheKey=()=>'weird-knot'
   const lid=()=>rough(new T.SphereGeometry(R*1.13,28,12,0,TAU,0,PI/2),.028),top=add(lid(),skin),low=add(lid(),skin)
-  // The knot: swollen rings of bark, drawn out sideways.
-  for(const [r,w,z,sx] of [[.071,.021,.0,1.2],[.1,.027,-.022,1.17],[.135,.031,-.055,1.1]])add(rough(new T.TorusGeometry(r,w,9,36),.05),skin).scale.set(sx,1,.8),socket.children.at(-1).position.z=z
+  // The knot: one swollen lip of bark round the hole, and folds that the trunk grew around it.
+  for(const [r,w,y,z,k] of [[.071,.023,0,0,1],[.108,.034,-.012,-.034,4]]){
+   const g=new T.TorusGeometry(r,w,10,44),p=g.attributes.position
+   for(let i=0;i<p.count;i++){const x=p.getX(i),v=p.getY(i),a=atan2(v,x),q=1+.13*sin(2*a+k)+.08*sin(3*a+2*k)+.05*sin(7*a+k);p.setXYZ(i,x*q*1.12,v*(q+.25*abs(sin(a))**3*(k>1?1:0)),p.getZ(i)*(.75+.35*sin(a*2+k*1.7)))}
+   const o=add(rough(g,.045),skin);o.position.set(0,y,z)
+  }
   socket.children.forEach(o=>o.receiveShadow=true)
   const to=V(),want=new T.Quaternion(),spin=new T.Quaternion(),front=V(0,0,1),q=V()
   let tree=null,open=0,shut=false,blinked=false,wink=1,until=0,flat=0
